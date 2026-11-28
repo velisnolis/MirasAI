@@ -60,6 +60,7 @@ class SystemDiagnoseTool extends AbstractTool
                 'version' => get_bloginfo('version'),
                 'environment_type' => function_exists('wp_get_environment_type') ? wp_get_environment_type() : 'production',
                 'is_multisite' => is_multisite(),
+                'blog_public' => $this->isBlogPublic(),
             ],
             'tools' => [
                 'count' => count($tools),
@@ -233,12 +234,33 @@ class SystemDiagnoseTool extends AbstractTool
         return $counts;
     }
 
+    private function isBlogPublic(): ?bool
+    {
+        if (!function_exists('get_option')) {
+            return null;
+        }
+
+        $value = get_option('blog_public', '1');
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_int($value) || is_string($value)) {
+            $normalized = strtolower(trim((string) $value));
+
+            return $normalized !== '0' && $normalized !== 'false';
+        }
+
+        return null;
+    }
+
     /**
      * @return list<string>
      */
     private function warnings(): array
     {
         $warnings = [];
+        $environmentType = function_exists('wp_get_environment_type') ? wp_get_environment_type() : 'production';
 
         if (function_exists('wp_is_application_passwords_available') && !wp_is_application_passwords_available()) {
             $warnings[] = 'WordPress Application Passwords are not available. They require HTTPS or WP_ENVIRONMENT_TYPE=local.';
@@ -248,8 +270,12 @@ class SystemDiagnoseTool extends AbstractTool
             $warnings[] = 'No fallback MirasAI token is configured. This is acceptable when using WordPress Application Passwords.';
         }
 
-        if (!is_ssl() && (function_exists('wp_get_environment_type') && wp_get_environment_type() !== 'local')) {
+        if (!is_ssl() && $environmentType !== 'local') {
             $warnings[] = 'The site is not using HTTPS. Use HTTPS for remote MCP access.';
+        }
+
+        if ($environmentType === 'production' && $this->isBlogPublic() === false) {
+            $warnings[] = 'WordPress reports environment_type=production while blog_public=0 (search engines discouraged / noindex). If this is a staging site, define WP_ENVIRONMENT_TYPE=staging in wp-config.php.';
         }
 
         return $warnings;

@@ -150,6 +150,7 @@ class AcfHelper
     {
         return [
             'id' => isset($group['ID']) ? (int) $group['ID'] : null,
+            'source' => $this->groupSource($group),
             'key' => is_string($group['key'] ?? null) ? $group['key'] : null,
             'title' => is_string($group['title'] ?? null) ? $group['title'] : null,
             'active' => array_key_exists('active', $group) ? (bool) $group['active'] : null,
@@ -161,6 +162,38 @@ class AcfHelper
             'show_in_rest' => array_key_exists('show_in_rest', $group) ? (bool) $group['show_in_rest'] : null,
             'hide_on_screen' => is_array($group['hide_on_screen'] ?? null) ? $group['hide_on_screen'] : [],
         ];
+    }
+
+    /**
+     * Identify whether an ACF field group originates from local PHP, ACF JSON, or the database.
+     *
+     * @param array<string, mixed> $group
+     */
+    private function groupSource(array $group): ?string
+    {
+        $local = $group['local'] ?? null;
+        if ($local === 'json') {
+            return 'json';
+        }
+        if ($local === 'php' || $local === true) {
+            return 'local';
+        }
+
+        $localFile = $group['local_file'] ?? null;
+        if (is_string($localFile) && $localFile !== '' && str_ends_with(strtolower($localFile), '.json')) {
+            return 'json';
+        }
+
+        $key = $group['key'] ?? null;
+        if (is_string($key) && $key !== '' && function_exists('acf_is_local_field_group') && acf_is_local_field_group($key)) {
+            return 'local';
+        }
+
+        if (isset($group['ID'])) {
+            return (int) $group['ID'] > 0 ? 'db' : 'local';
+        }
+
+        return null;
     }
 
     /**

@@ -229,6 +229,43 @@
 - **Depends on:** Un segon cas real.
 - **Added:** 2026-11-13
 
+### TODO-020: Token/perfil només-lectura per a monitors i panell d'Ardia (P2)
+- **What:** Afegir als hosts de Joomla i WordPress un token acotat de només lectura (limitat a eines `read` de diagnosi com `system/info`, `system/diagnose`, `elevation/status`, `sandbox/status` i `template/audit`), sense atorgar privilegis d'escriptura (`core.admin` / `manage_options`).
+- **Why:** Permetre un panell lateral d'Ardia (Proposta 4) o un monitor lleuger d'estat del CMS sense duplicar credencials d'administrador fora d'1Password. Els plugins v2 d'Ardia corren sota `sandbox-exec` sense lectura de `/Users` ni `localhost`, de manera que no poden reaprofitar `~/.config/mirasai-mcp/sites.json` ni 1Password via `sidecar`.
+- **Pros:** Redueix el risc si el token es desa al Keychain de macOS (mateix perfil acotat que el token de Cloudflare a `cache-inspector`).
+- **Cons:** Cal mantenir dos nivells d'autenticació als hosts i actualitzar els webs desplegats abans d'utilitzar-lo.
+- **Context:** Decidit el 2026-11-24 durant la feina de plugins d'Ardia (`~/Documents/Projectes Feina/_Intern/Ardia/HANDOFF.md`). Aparcat el panell d'Ardia fins que existeixi aquest token acotat.
+- **Added:** 2026-11-24
+
+### ~~TODO-021: Alta de webs i onboarding del router (`add-site`, hash del worker i WP-CLI) (P2)~~ ✅ DONE
+- **What:** Millorar el flux d'alta d'un web nou al router `@miras/mirasai-mcp`: (1) completar `add-site` amb còpia prèvia del registre, validació de permisos (`600`) i comprovació de connexió (`test-site`); (2) permetre calcular `style_worker_sha256` des del host o per versió de YOOtheme amb confirmació humana explícita abans de fixar-lo; (3) valorar una comanda WP-CLI (`wp mirasai onboard`) que prepari la contrasenya d'aplicació i l'entrada del registre, verificant accés a 1Password abans de crear credencials perquè no quedin orfes si falla l'autorització.
+- **Why:** En una migració real de WordPress (2026-11-27), donar d'alta el web va exigir editar `sites.json` a mà, calcular el SHA-256 de `worker.js` per SSH i recrear una contrasenya d'aplicació òrfena quan va caducar Touch ID. A més, el wrapper local `mirasai-router` força `serve` i oculta les subcomandes ja existents a `commands.mjs` (`list-sites`, `add-site`, `set-default`, `test-site`).
+- **Pros:** Redueix passos manuals propensos a error en cada web nou.
+- **Cons:** Llegir el hash des del propi host sense confirmació humana anul·laria la garantia del pin de `worker.js`; cal mantenir el consentiment explícit com a regla estricta.
+- **Context:** Detectat a l'alta d'un web WordPress amb MirasAI 0.16.0. La correcció del wrapper local (`~/.local/bin/mirasai-router`) i dels missatges/ordre de flags de `mcp2cli-mirasai` pertanyen a la capa local de wrappers, fora del repo.
+- **Added:** 2026-11-27
+- **Completat:** 2026-11-28. Escriptura atòmica amb `0600` a `config.mjs`; `add-site` ara admet `--dry-run`, `--verify` i preserva `style_worker_sha256` en actualitzar; nova subcomanda `pin-worker [site_id] [--confirm-sha256 HASH]` (previsualitza el hash, la versió de YOOtheme i altres webs amb el mateix pin, i només escriu amb confirmació explícita coincident); noves comandes WP-CLI `wp mirasai worker-hash` i `wp mirasai onboard` (`--dry-run` previ i `revoke_command` amb UUID). Cobert per `packages/mirasai-mcp/test/commands.test.mjs` i `docker/test-wp-cli-onboard.php`. Pendent de release per a la part WP-CLI.
+
+### ~~TODO-022: Diagnosi d'entorn i introspecció del model de contingut a WordPress (P2)~~ ✅ DONE
+- **What:** Tres millores petites de lectura a `mirasai-wp`:
+  1. `system/diagnose`: avisar quan `environment_type` és `production` però el web té `blog_public=0` (o equivalent `noindex`), habitual en stagings sense `WP_ENVIRONMENT_TYPE`.
+  2. Eina nova de lectura (`site/post-types` o similar): llistar tots els post types i taxonomies registrats al WordPress (inclosos els registrats en codi / mu-plugins, no només els creats a la UI d'ACF), amb `rewrite` i si tenen arxiu.
+  3. `acf/field-groups/list`: afegir camp `source` (`local` | `db` | `json`) per distingir grups definits amb `acf_add_local_field_group` (que surten amb `id: 0` i no són editables al tauler).
+- **Why:** En una migració real (2026-11-27), `acf/cpt/list` retornava `count: 0` amb tres CPT registrats en mu-plugin i va caldre baixar a WP-CLI per inspeccionar tipus, taxonomies i slugs; `acf/field-groups/list` no indicava que els grups eren locals.
+- **Pros:** Canvis quirúrgics, només lectura, útils en qualsevol auditoria o migració WordPress.
+- **Cons:** Cap risc d'escriptura; només cal mantenir coherent el contracte d'esquemes.
+- **Added:** 2026-11-27
+- **Completat:** 2026-11-28. Implementat a `SystemDiagnoseTool`, `SitePostTypesTool`, `AcfHelper`/`AcfFieldGroupsListTool`, registrat a `mirasai-wp.php` i `ToolRegistry`, i cobert per `docker/test-wp-site-post-types-and-diagnose.php` dins `npm test`. Pendent d'incloure en la propera release de `mirasai-wp`.
+
+### TODO-023: Exposar skills via MCP (`SEP-2640` / `io.modelcontextprotocol/skills`) al router (P3, ajornat)
+- **What:** Exposar les guies operatives de MirasAI com a skills MCP (`skills/list`, `skills/get`, `resources/read` sota `skill://`, amb mida i SHA-256) al router `@miras/mirasai-mcp`, generades des de la mateixa font que `docs/agent-routes.md` / `playbook`.
+- **Why:** Permetria que clients nets o tercers sense skills locals carreguin progressivament les receptes versionades al ritme real del servidor, sense inflar `initialize.instructions` ni deixar instruccions desfasades respecte a la versió instal·lada.
+- **Pros:** Font única alineada amb la versió del router; útil si MirasAI es distribueix a tercers.
+- **Cons:** Suport de clients encara desigual (novembre 2026: Claude Code en beta pública i VS Code sí; Codex centrat en disc local, Cursor no, `mcp2cli` 3.9.0 sense `skills/*`). Obligaria a mantenir una tercera superfície al costat de `system/diagnose.playbook` i les skills locals, i a implementar `resources` (`TODO-009`) + validació de digests. Les actualitzacions freqüents poden generar prompts extra d'aprovació de hash als clients.
+- **Context:** Avaluat el 2026-11-27. Mantenir `system/diagnose.playbook` com a canal universal als hosts PHP i prioritzar primer els entrebancs operatius (`TODO-021`, `TODO-022`).
+- **Depends on:** Adopció de SEP-2640 a `mcp2cli` / Codex (o distribució pública a tercers) i suport base de `resources` (`TODO-009`).
+- **Added:** 2026-11-27
+
 ### TODO-017: Mesurar on se'n va el temps d'una crida per `mcp2cli` (P2)
 - **What:** Cronometrar per separat l'arrencada de `mcp2cli`, la del router, la lectura del secret i cada petició HTTP al host, en un web real.
 - **Why:** F-046: llegir set layouts va passar de dos minuts, sense que se sàpiga per què. La 0.14.0 redueix el nombre de crides (`template/element-batch`, `element-replace-children`, `mirasai/batch`), però no se sap quina part del temps de cada una és local i quina del host.

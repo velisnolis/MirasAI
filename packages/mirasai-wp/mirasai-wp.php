@@ -48,6 +48,7 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/ContentAuditMultilingualTool.php
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/PublicPageInspector.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SitePublicFetchTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SiteCachePurgeTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SitePostTypesTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TaxonomyTermListTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TaxonomyTermTranslateTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/DbSchemaTool.php';
@@ -118,9 +119,11 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Updater/GitHubFeedUpdater.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Checks/LogReader.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Checks/CachePurger.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Checks/ChecksController.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Cli/MirasaiCliCommand.php';
 
 \Mirasai\WordPress\Admin\DashboardPage::register();
 \Mirasai\WordPress\Updater\GitHubFeedUpdater::register();
+\Mirasai\WordPress\Cli\MirasaiCliCommand::register();
 
 add_action('rest_api_init', static function (): void {
     $registry = \Mirasai\WordPress\Tool\ToolRegistry::buildDefault();

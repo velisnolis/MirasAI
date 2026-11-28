@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,8 +54,22 @@ export function saveRegistry(registry, configPath = registry.config_path ?? defa
     throw new Error(`Cannot save invalid MirasAI site registry:\n${errors.map((error) => `- ${error}`).join('\n')}`);
   }
 
-  fs.mkdirSync(path.dirname(resolvedPath), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(resolvedPath, `${JSON.stringify(serializable, null, 2)}\n`, { mode: 0o600 });
+  const dir = path.dirname(resolvedPath);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tempPath = path.join(dir, `.${path.basename(resolvedPath)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    fs.writeFileSync(tempPath, `${JSON.stringify(serializable, null, 2)}\n`, { mode: 0o600 });
+    fs.chmodSync(tempPath, 0o600);
+    fs.renameSync(tempPath, resolvedPath);
+    fs.chmodSync(resolvedPath, 0o600);
+  } catch (error) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {
+      // Ignore cleanup failure when surfacing the write error.
+    }
+    throw error;
+  }
 
   return normalizeRegistry(serializable, resolvedPath);
 }
