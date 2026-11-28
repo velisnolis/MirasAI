@@ -55,10 +55,14 @@ class MirasaiCliCommand
      * Run with --dry-run first and make sure your password manager (e.g. 1Password)
      * is unlocked before creating the password so no orphan credential is left behind.
      *
+     * Pass the administrator via WP-CLI's global `--user=<id|login|email>` option
+     * or via `--account=<id|login|email>`.
+     *
      * ## OPTIONS
      *
-     * --user=<id|login|email>
+     * [--account=<id|login|email>]
      * : WordPress administrator (must have manage_options) that owns the Application Password.
+     *   Optional when WP-CLI's global `--user=<id|login|email>` option is supplied.
      *
      * [--app-name=<name>]
      * : Label for the Application Password. Defaults to "MirasAI".
@@ -80,7 +84,15 @@ class MirasaiCliCommand
      */
     public function onboard(array $args, array $assocArgs): void
     {
-        $result = self::runOnboard($assocArgs);
+        $options = $assocArgs;
+        if (!isset($options['account']) && !isset($options['user'])) {
+            $globalUser = self::resolveWpCliGlobalUser();
+            if ($globalUser !== null) {
+                $options['user'] = $globalUser;
+            }
+        }
+
+        $result = self::runOnboard($options);
         if (empty($result['ok'])) {
             \WP_CLI::error((string) ($result['error'] ?? 'MirasAI onboarding failed.'));
         }
@@ -150,16 +162,25 @@ class MirasaiCliCommand
      */
     public static function runOnboard(array $options): array
     {
-        $userSelector = isset($options['user']) ? trim((string) $options['user']) : '';
-        if ($userSelector === '') {
+        $userSelector = '';
+        if (isset($options['account']) && trim((string) $options['account']) !== '') {
+            $userSelector = trim((string) $options['account']);
+        } elseif (isset($options['user']) && trim((string) $options['user']) !== '') {
+            $userSelector = trim((string) $options['user']);
+        }
+
+        $user = $userSelector !== ''
+            ? self::resolveUser($userSelector)
+            : self::resolveCurrentWordPressUser();
+
+        if ($user === null && $userSelector === '') {
             return [
                 'ok' => false,
                 'code' => 'missing_user',
-                'error' => 'Missing required --user=<id|login|email> option.',
+                'error' => 'Missing administrator user. Pass WP-CLI global --user=<id|login|email> or --account=<id|login|email>.',
             ];
         }
 
-        $user = self::resolveUser($userSelector);
         if ($user === null) {
             return [
                 'ok' => false,
@@ -271,6 +292,43 @@ class MirasaiCliCommand
                 ? sprintf('wp user application-password delete %d %s', (int) $user->ID, $uuid)
                 : null,
         ];
+    }
+
+    private static function resolveWpCliGlobalUser(): ?string
+    {
+        if (class_exists('WP_CLI') && method_exists('WP_CLI', 'get_runner')) {
+            $runner = \WP_CLI::get_runner();
+            if (is_object($runner) && isset($runner->config) && is_array($runner->config)) {
+                $configured = $runner->config['user'] ?? null;
+                if ((is_string($configured) || is_int($configured)) && trim((string) $configured) !== '') {
+                    return trim((string) $configured);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static function resolveCurrentWordPressUser(): ?object
+    {
+        if (function_exists('wp_get_current_user')) {
+            $current = wp_get_current_user();
+            if (is_object($current) && isset($current->ID) && (int) $current->ID > 0) {
+                return $current;
+            }
+        }
+
+        if (function_exists('get_current_user_id') && function_exists('get_user_by')) {
+            $id = (int) get_current_user_id();
+            if ($id > 0) {
+                $byId = get_user_by('id', $id);
+                if (is_object($byId)) {
+                    return $byId;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static function resolveUser(string $selector): ?object

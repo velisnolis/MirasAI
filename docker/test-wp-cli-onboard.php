@@ -11,6 +11,39 @@ declare(strict_types=1);
 $GLOBALS['test_cli_users'] = [];
 $GLOBALS['test_cli_app_passwords_available'] = true;
 $GLOBALS['test_cli_created_passwords'] = [];
+$GLOBALS['test_cli_current_user'] = null;
+$GLOBALS['test_cli_global_config'] = [];
+$GLOBALS['test_cli_output'] = [];
+$GLOBALS['test_cli_errors'] = [];
+
+class WP_CLI
+{
+    public static function get_runner(): object
+    {
+        return (object) ['config' => $GLOBALS['test_cli_global_config']];
+    }
+
+    public static function line(string $message = ''): void
+    {
+        $GLOBALS['test_cli_output'][] = $message;
+    }
+
+    public static function error(string $message): void
+    {
+        $GLOBALS['test_cli_errors'][] = $message;
+        throw new \RuntimeException('WP_CLI::error: ' . $message);
+    }
+}
+
+function wp_get_current_user(): object
+{
+    return $GLOBALS['test_cli_current_user'] ?? (object) ['ID' => 0, 'user_login' => '', 'caps' => []];
+}
+
+function wp_json_encode(mixed $value, int $flags = 0): string|false
+{
+    return json_encode($value, $flags);
+}
 
 class WP_Application_Passwords
 {
@@ -150,6 +183,55 @@ expectCli('live onboard creates 1 password', count($GLOBALS['test_cli_created_pa
 expectCli('live onboard formats compact basic_value', $live['basic_value'] ?? null, 'admin:abcdefghijklmnop');
 expectCli('live onboard add_site_command never embeds password', str_contains((string) $live['add_site_command'], 'abcdefghijklmnop'), false);
 expectCli('live onboard provides revoke_command with uuid', $live['revoke_command'] ?? null, 'wp user application-password delete 1 11111111-2222-3333-4444-555555555555');
+
+// 5. WP-CLI entry point onboard() handles global --user stripped from $assocArgs
+$cmd = new MirasaiCliCommand();
+
+// 5a. WP-CLI stripped --user=admin into runner->config['user'], leaving $assocArgs without 'user'
+$GLOBALS['test_cli_output'] = [];
+$GLOBALS['test_cli_errors'] = [];
+$GLOBALS['test_cli_global_config'] = ['user' => 'admin'];
+$GLOBALS['test_cli_current_user'] = null;
+$cmd->onboard([], ['dry-run' => true, 'site-id' => 'global-wp', '_theme_dir' => $tmpTheme]);
+$fromGlobalConfig = json_decode((string) ($GLOBALS['test_cli_output'][0] ?? '{}'), true);
+expectCli('onboard() resolves WP-CLI global runner config user when stripped from assocArgs', $fromGlobalConfig['user_login'] ?? null, 'admin');
+expectCli('onboard() with global user succeeds in dry-run', $fromGlobalConfig['ok'] ?? null, true);
+
+// 5b. WP-CLI set current WP user via wp_set_current_user() even without runner config
+$GLOBALS['test_cli_output'] = [];
+$GLOBALS['test_cli_global_config'] = [];
+$GLOBALS['test_cli_current_user'] = $GLOBALS['test_cli_users'][0];
+$cmd->onboard([], ['dry-run' => true, 'site-id' => 'current-wp', '_theme_dir' => $tmpTheme]);
+$fromCurrentUser = json_decode((string) ($GLOBALS['test_cli_output'][0] ?? '{}'), true);
+expectCli('onboard() resolves current WordPress user when WP-CLI initialized it', $fromCurrentUser['user_login'] ?? null, 'admin');
+
+// 5c. Explicit --account overrides global --user and works as non-global option
+$GLOBALS['test_cli_output'] = [];
+$GLOBALS['test_cli_global_config'] = ['user' => 'editor'];
+$GLOBALS['test_cli_current_user'] = $GLOBALS['test_cli_users'][1];
+$cmd->onboard([], ['account' => 'admin', 'dry-run' => true, '_theme_dir' => $tmpTheme]);
+$fromAccount = json_decode((string) ($GLOBALS['test_cli_output'][0] ?? '{}'), true);
+expectCli('onboard() honors explicit --account over global user', $fromAccount['user_login'] ?? null, 'admin');
+
+// 5d. Missing both global --user / current user and --account errors cleanly
+$GLOBALS['test_cli_output'] = [];
+$GLOBALS['test_cli_errors'] = [];
+$GLOBALS['test_cli_global_config'] = [];
+$GLOBALS['test_cli_current_user'] = null;
+$missingCaught = false;
+try {
+    $cmd->onboard([], ['dry-run' => true, '_theme_dir' => $tmpTheme]);
+} catch (\RuntimeException) {
+    $missingCaught = true;
+}
+expectCli('onboard() fails cleanly when no user is configured', $missingCaught, true);
+expectCli('onboard() missing user error mentions --user and --account', str_contains((string) ($GLOBALS['test_cli_errors'][0] ?? ''), '--account'), true);
+
+// 5e. Docblock synopsis must not declare required --user (WP-CLI strips global --user before synopsis validation)
+$onboardReflection = new \ReflectionMethod(MirasaiCliCommand::class, 'onboard');
+$docComment = (string) $onboardReflection->getDocComment();
+expectCli('onboard() docblock does not declare required --user option', preg_match('/^\s*\*\s+--user=/m', $docComment) === 0, true);
+expectCli('onboard() docblock declares optional --account option', str_contains($docComment, '[--account='), true);
 
 @unlink($tmpTheme . '/assets/admin/js/worker.js');
 @rmdir($tmpTheme . '/assets/admin/js');

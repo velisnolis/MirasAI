@@ -59,7 +59,7 @@ The WordPress admin dashboard includes a compact onboarding surface for:
 ## WP-CLI onboarding helpers
 
 - `wp mirasai worker-hash [--format=json|text]`: reports the installed YOOtheme Pro version and `worker.js` SHA-256.
-- `wp mirasai onboard --user=<id|login|email> [--site-id=SLUG] [--label=LABEL] [--basic-ref=op://...] [--dry-run]`: checks `manage_options`, Application Passwords availability, endpoint URL, and `worker.js` hash. Run with `--dry-run` first and confirm 1Password is unlocked before creating the password; live mode outputs `basic_value`, a ready `mirasai-router add-site ... --verify` command (without embedding the secret), and a `revoke_command` with the UUID in case saving fails.
+- `wp mirasai onboard --user=<id|login|email> [--site-id=SLUG] [--label=LABEL] [--basic-ref=op://...] [--dry-run]` (or `--account=<id|login|email>`): checks `manage_options`, Application Passwords availability, endpoint URL, and `worker.js` hash. Reads WP-CLI's global `--user` (or `--account`). Run with `--dry-run` first and confirm 1Password is unlocked before creating the password; live mode outputs `basic_value`, a ready `mirasai-router add-site ... --verify` command (without embedding the secret), and a `revoke_command` with the UUID in case saving fails.
 
 ## Post-update checks
 
