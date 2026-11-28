@@ -99,6 +99,15 @@ export async function runCli(argv = process.argv.slice(2), io = defaultIo(), opt
       .map((candidate) => candidate.site_id);
 
     if (flags.confirmSha256 === undefined) {
+      const confirmParts = [
+        'mirasai-router pin-worker',
+        shellQuote(site.site_id),
+        '--confirm-sha256',
+        inspection.observed_sha256,
+      ];
+      if (configPath !== undefined) {
+        confirmParts.push('--config', shellQuote(registry.config_path ?? configPath));
+      }
       io.stdout.write(`${JSON.stringify({
         pinned: false,
         requires_confirmation: true,
@@ -111,7 +120,7 @@ export async function runCli(argv = process.argv.slice(2), io = defaultIo(), opt
         platform: inspection.platform,
         yootheme_version: inspection.yootheme_version,
         matching_pinned_sites: matchingPinnedSites,
-        confirm_command: `mirasai-router pin-worker ${site.site_id} --confirm-sha256 ${inspection.observed_sha256}`,
+        confirm_command: confirmParts.join(' '),
       }, null, 2)}\n`);
       return 0;
     }
@@ -314,6 +323,11 @@ function requiredFlag(flags, name) {
   }
 
   return flags[name];
+}
+
+function shellQuote(value) {
+  const text = String(value);
+  return /^[a-zA-Z0-9_./:@-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
 function defaultIo() {

@@ -172,6 +172,8 @@ test('pin-worker previews without writing, detects matching pinned sites, refuse
     assert.equal(preview.observed_sha256, expectedHash);
     assert.equal(preview.yootheme_version, '5.0.56');
     assert.deepEqual(preview.matching_pinned_sites, ['peer-wp']);
+    assert.match(preview.confirm_command, new RegExp(`--confirm-sha256 ${expectedHash} --config `));
+    assert.ok(preview.confirm_command.includes(configPath));
     assert.equal(loadRegistry(configPath).sites[1].style_worker_sha256, undefined);
 
     // 2. Mismatched --confirm-sha256 fails closed without writing
