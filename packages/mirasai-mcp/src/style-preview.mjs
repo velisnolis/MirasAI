@@ -55,6 +55,54 @@ async function hostCall(client, name, args) {
 }
 
 /**
+ * Inspect the host's style worker without executing it or writing anything.
+ *
+ * Returns the observed SHA-256 so an operator can review it and confirm pinning
+ * explicitly (`mirasai-mcp pin-worker <site_id> --confirm-sha256 <hash>`).
+ *
+ * @param {object} options
+ * @param {object} options.client MirasaiHostClient for the target site
+ */
+export async function inspectStyleWorker({ client }) {
+  const sources = await hostCall(client, 'template/style-sources', {
+    include_imports: false,
+  });
+
+  const workerPath = typeof sources?.compile_contract?.worker === 'string'
+    ? sources.compile_contract.worker
+    : LEGACY_WORKER_PATH;
+  const platform = typeof sources?.compile_contract?.platform === 'string'
+    ? sources.compile_contract.platform
+    : null;
+  const workerFile = await hostCall(client, 'file/read', { path: workerPath });
+
+  if (typeof workerFile?.content !== 'string' || workerFile.content === '') {
+    const error = new Error(`Could not read the style worker at ${workerPath}.`);
+    error.code = 'worker_unavailable';
+    throw error;
+  }
+
+  let yoothemeVersion = null;
+  try {
+    const diagnose = await hostCall(client, 'system/diagnose', {});
+    const version = diagnose?.services?.yootheme?.version ?? diagnose?.yootheme?.version ?? null;
+    if (typeof version === 'string' && version.trim() !== '') {
+      yoothemeVersion = version.trim();
+    }
+  } catch {
+    // Best-effort metadata: inspecting the worker hash does not depend on system/diagnose.
+  }
+
+  return {
+    worker_path: workerPath,
+    observed_sha256: sha256(workerFile.content),
+    bytes: Buffer.byteLength(workerFile.content, 'utf8'),
+    platform,
+    yootheme_version: yoothemeVersion,
+  };
+}
+
+/**
  * @param {object} options
  * @param {object} options.client MirasaiHostClient for the target site
  * @param {string} options.siteUrl the site's base URL, used by the compiler's

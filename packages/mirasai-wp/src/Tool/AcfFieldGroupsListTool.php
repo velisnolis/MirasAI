@@ -20,7 +20,7 @@ class AcfFieldGroupsListTool extends AbstractTool
 
     public function getDescription(): string
     {
-        return 'Lists ACF field groups with key, title, active state, location rules, REST visibility, and display metadata.';
+        return 'Lists ACF field groups with key, title, source (local, db, json), active state, location rules, REST visibility, and display metadata.';
     }
 
     /**

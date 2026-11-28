@@ -23,6 +23,7 @@ class ToolRegistry
         $registry->register(new ContentAuditMultilingualTool());
         $registry->register(new SitePublicFetchTool());
         $registry->register(new SiteCachePurgeTool());
+        $registry->register(new SitePostTypesTool());
         $registry->register(new TaxonomyTermListTool());
         $registry->register(new TaxonomyTermTranslateTool());
         $registry->register(new DbSchemaTool());

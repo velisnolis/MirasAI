@@ -99,8 +99,10 @@ The cache is never written to disk and is cleared when the router process exits.
 
 ```bash
 mirasai-mcp list-sites
-mirasai-mcp add-site --site-id wp-example --label "Example WordPress" --platform wordpress --url https://wp.example.com/wp-json/mirasai/v1/mcp --basic-ref "op://YOUR_VAULT/Example WordPress/application_password" --secret-ttl-seconds 3600 --style-worker-sha256 HASH --default
-mirasai-mcp add-site --site-id demo-wp-adapter --label "Demo WP (MCP Adapter)" --platform wordpress --protocol mcp --url https://demo.test/wp-json/mcp/mcp-adapter-default-server --basic-ref op://vault/item/field
+mirasai-mcp add-site --site-id wp-example --label "Example WordPress" --platform wordpress --url https://wp.example.com/wp-json/mirasai/v1/mcp --basic-ref "op://YOUR_VAULT/Example WordPress/application_password" --secret-ttl-seconds 3600 --style-worker-sha256 HASH --default --verify
+mirasai-mcp add-site --site-id demo-wp-adapter --label "Demo WP (MCP Adapter)" --platform wordpress --protocol mcp --url https://demo.test/wp-json/mcp/mcp-adapter-default-server --basic-ref op://vault/item/field --dry-run
+mirasai-mcp pin-worker wp-example
+mirasai-mcp pin-worker wp-example --confirm-sha256 HASH
 mirasai-mcp set-default wp-example
 mirasai-mcp test-site joomla-example
 mirasai-mcp serve

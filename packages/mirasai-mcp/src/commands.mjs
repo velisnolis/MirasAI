@@ -1,8 +1,12 @@
 import { loadRegistry, loadRegistryOrEmpty, saveRegistry, findSite, upsertSite, setDefaultSite } from './config.mjs';
 import { MirasaiHostClient } from './site-client.mjs';
 import { createRouterHandler, serveStdio } from './mcp-stdio.mjs';
+import { inspectStyleWorker } from './style-preview.mjs';
 
-export async function runCli(argv = process.argv.slice(2), io = defaultIo()) {
+const SHA256_RE = /^[a-f0-9]{64}$/i;
+
+export async function runCli(argv = process.argv.slice(2), io = defaultIo(), options = {}) {
+  const clientFactory = options.clientFactory ?? ((site) => new MirasaiHostClient(site));
   const { command, args, configPath } = parseArgs(argv);
 
   if (command === 'help' || command === undefined) {
@@ -30,16 +34,122 @@ export async function runCli(argv = process.argv.slice(2), io = defaultIo()) {
   if (command === 'add-site') {
     const registry = loadRegistryOrEmpty(configPath);
     const { flags } = parseFlags(args);
-    const site = siteFromFlags(flags);
+    const existing = registry.sites.find((candidate) => candidate.site_id === flags.siteId) ?? null;
+    const site = siteFromFlags(flags, existing);
+    const action = existing ? 'updated' : 'created';
     const next = upsertSite(registry, site, { makeDefault: flags.default === true || registry.sites.length === 0 });
-    const saved = saveRegistry(next, configPath ?? registry.config_path);
+    const normalizedSite = findSite(next, site.site_id);
+    const targetPath = configPath ?? registry.config_path;
+
+    let verify = undefined;
+    if (flags.verify === true) {
+      verify = await clientFactory(normalizedSite).test();
+      if (verify.ok !== true) {
+        io.stdout.write(`${JSON.stringify({
+          saved: false,
+          dry_run: flags.dryRun === true,
+          action,
+          config_path: targetPath,
+          site_id: site.site_id,
+          token_source: tokenSourceForSite(site),
+          verify,
+        }, null, 2)}\n`);
+        return 1;
+      }
+    }
+
+    if (flags.dryRun === true) {
+      io.stdout.write(`${JSON.stringify({
+        saved: false,
+        dry_run: true,
+        action,
+        config_path: targetPath,
+        site_id: site.site_id,
+        default_site_id: next.default_site_id,
+        token_source: tokenSourceForSite(site),
+        style_worker_pinned: typeof normalizedSite.style_worker_sha256 === 'string',
+        ...(verify !== undefined ? { verify } : {}),
+      }, null, 2)}\n`);
+      return 0;
+    }
+
+    const saved = saveRegistry(next, targetPath);
 
     io.stdout.write(`${JSON.stringify({
       saved: true,
+      action,
       config_path: saved.config_path,
       site_id: site.site_id,
       default_site_id: saved.default_site_id,
       token_source: tokenSourceForSite(site),
+      style_worker_pinned: typeof normalizedSite.style_worker_sha256 === 'string',
+      ...(verify !== undefined ? { verify } : {}),
+    }, null, 2)}\n`);
+    return 0;
+  }
+
+  if (command === 'pin-worker') {
+    const registry = loadRegistry(configPath);
+    const { flags, positional } = parseFlags(args);
+    const site = findSite(registry, flags.siteId ?? positional[0] ?? null);
+    const inspection = await inspectStyleWorker({ client: clientFactory(site) });
+    const previousSha = site.style_worker_sha256 ?? null;
+    const matchingPinnedSites = registry.sites
+      .filter((candidate) => candidate.site_id !== site.site_id && candidate.style_worker_sha256 === inspection.observed_sha256)
+      .map((candidate) => candidate.site_id);
+
+    if (flags.confirmSha256 === undefined) {
+      io.stdout.write(`${JSON.stringify({
+        pinned: false,
+        requires_confirmation: true,
+        site_id: site.site_id,
+        worker_path: inspection.worker_path,
+        observed_sha256: inspection.observed_sha256,
+        previous_sha256: previousSha,
+        unchanged: previousSha === inspection.observed_sha256,
+        bytes: inspection.bytes,
+        platform: inspection.platform,
+        yootheme_version: inspection.yootheme_version,
+        matching_pinned_sites: matchingPinnedSites,
+        confirm_command: `mirasai-router pin-worker ${site.site_id} --confirm-sha256 ${inspection.observed_sha256}`,
+      }, null, 2)}\n`);
+      return 0;
+    }
+
+    if (typeof flags.confirmSha256 !== 'string' || !SHA256_RE.test(flags.confirmSha256)) {
+      io.stderr.write('--confirm-sha256 must be a 64-character hexadecimal SHA-256.\n');
+      return 2;
+    }
+
+    const confirmedSha = flags.confirmSha256.toLowerCase();
+    if (confirmedSha !== inspection.observed_sha256) {
+      io.stdout.write(`${JSON.stringify({
+        pinned: false,
+        error: 'worker_sha256_mismatch',
+        site_id: site.site_id,
+        expected_sha256: confirmedSha,
+        observed_sha256: inspection.observed_sha256,
+        worker_path: inspection.worker_path,
+        yootheme_version: inspection.yootheme_version,
+      }, null, 2)}\n`);
+      return 1;
+    }
+
+    const updated = upsertSite(registry, {
+      ...site,
+      style_worker_sha256: inspection.observed_sha256,
+    });
+    const saved = saveRegistry(updated, configPath ?? registry.config_path);
+
+    io.stdout.write(`${JSON.stringify({
+      pinned: true,
+      site_id: site.site_id,
+      config_path: saved.config_path,
+      worker_path: inspection.worker_path,
+      style_worker_sha256: inspection.observed_sha256,
+      previous_sha256: previousSha,
+      yootheme_version: inspection.yootheme_version,
+      matching_pinned_sites: matchingPinnedSites,
     }, null, 2)}\n`);
     return 0;
   }
@@ -66,7 +176,7 @@ export async function runCli(argv = process.argv.slice(2), io = defaultIo()) {
   if (command === 'test-site') {
     const registry = loadRegistry(configPath);
     const site = findSite(registry, args[0] ?? null);
-    const result = await new MirasaiHostClient(site).test();
+    const result = await clientFactory(site).test();
     io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return result.ok === true ? 0 : 1;
   }
@@ -146,8 +256,8 @@ function parseFlags(argv) {
 
     const name = arg.slice(2).replace(/-([a-z])/g, (_, char) => char.toUpperCase());
 
-    if (name === 'default') {
-      flags.default = true;
+    if (name === 'default' || name === 'dryRun' || name === 'verify') {
+      flags[name] = true;
       continue;
     }
 
@@ -158,7 +268,7 @@ function parseFlags(argv) {
   return { flags, positional };
 }
 
-function siteFromFlags(flags) {
+function siteFromFlags(flags, existing = null) {
   const site = {
     site_id: requiredFlag(flags, 'siteId'),
     label: requiredFlag(flags, 'label'),
@@ -191,6 +301,8 @@ function siteFromFlags(flags) {
 
   if (typeof flags.styleWorkerSha256 === 'string' && flags.styleWorkerSha256 !== '') {
     site.style_worker_sha256 = flags.styleWorkerSha256.toLowerCase();
+  } else if (existing && typeof existing.style_worker_sha256 === 'string') {
+    site.style_worker_sha256 = existing.style_worker_sha256;
   }
 
   return site;
@@ -217,7 +329,8 @@ function helpText() {
 
 Usage:
   mirasai-mcp list-sites [--config sites.json]
-  mirasai-mcp add-site --site-id ID --label LABEL --platform joomla|wordpress --url URL (--token-ref REF|--token-env ENV|--token-plain-dev TOKEN|--basic-ref REF|--basic-env ENV|--basic-plain-dev USER:PASS) [--protocol mirasai|mcp] [--secret-ttl-seconds 3600] [--style-worker-sha256 HASH] [--default] [--config sites.json]
+  mirasai-mcp add-site --site-id ID --label LABEL --platform joomla|wordpress --url URL (--token-ref REF|--token-env ENV|--token-plain-dev TOKEN|--basic-ref REF|--basic-env ENV|--basic-plain-dev USER:PASS) [--protocol mirasai|mcp] [--secret-ttl-seconds 3600] [--style-worker-sha256 HASH] [--default] [--verify] [--dry-run] [--config sites.json]
+  mirasai-mcp pin-worker [site_id] [--confirm-sha256 HASH] [--config sites.json]
   mirasai-mcp set-default site_id [--config sites.json]
   mirasai-mcp test-site [site_id] [--config sites.json]
   mirasai-mcp serve [--site-id ID] [--config sites.json]
