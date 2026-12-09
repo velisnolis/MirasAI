@@ -639,6 +639,54 @@ test_9_hidden_module_refused() {
     && [[ "$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")" == "$params_before" ]]
 }
 
+test_10_reused_module_content() {
+  # Test 10: modules left by an earlier extraction stand in for the area only when they hold its content
+  local style_id
+  style_id="$(get_active_style_id)"
+  [[ -n "$style_id" ]] || { echo "  No active YOOtheme style found"; return 1; }
+
+  cleanup_test_modules
+  restore_footer_area "$style_id"
+
+  local response result ok=true
+  response="$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "confirm_guarded_write": true,
+    "languages": __LANGS__,
+    "replace_theme_area": false
+  }')"
+  result="$(extract_result "$response")"
+
+  local other_id
+  other_id="$(printf '%s' "$result" | jq -r '.modules[0].module_id // empty')"
+  [[ -n "$other_id" ]] || { echo "  The setup extraction created no module"; return 1; }
+
+  # Same content: reused, and the area is replaced.
+  response="$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "confirm_guarded_write": true,
+    "languages": __LANGS__,
+    "dry_run": true
+  }')"
+  result="$(extract_result "$response")"
+  assert_json_field "$result" '.theme_area.status' 'would_replace' || ok=false
+  assert_json_field "$result" '[.modules[].action] | unique | join(",")' 'exists' || ok=false
+
+  # Another area's content, as another style's extraction would leave: refused.
+  db_exec "UPDATE ${PREFIX}modules SET content = JSON_OBJECT('type', 'layout', 'children', JSON_ARRAY()) WHERE id = ${other_id};"
+  local params_before
+  params_before="$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+
+  response="$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "confirm_guarded_write": true,
+    "languages": __LANGS__
+  }')"
+  result="$(extract_result "$response")"
+
+  assert_json_field "$result" '.code' 'module_not_visible' || ok=false
+  assert_json_field "$result" '.modules[0].module_id' "$other_id" || ok=false
+  [[ "$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")" == "$params_before" ]] || ok=false
+  $ok
+}
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -698,6 +746,7 @@ main() {
   run_test "7. Partial languages — replacement refused"   test_7_partial_languages_refused
   run_test "8. Language filter off — refused"             test_8_language_filter_disabled
   run_test "9. Hidden existing module — refused"          test_9_hidden_module_refused
+  run_test "10. Reused module content — checked"          test_10_reused_module_content
 
   # The EXIT trap removes this run's modules and puts the style's params back.
 

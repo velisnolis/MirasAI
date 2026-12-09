@@ -259,7 +259,16 @@ class ThemeExtractToModulesTool extends AbstractTool
             $hidden = [];
 
             foreach ($plan as $item) {
-                $gap = $item['action'] === 'exists' ? $this->moduleVisibilityGap((int) $item['module_id']) : null;
+                if ($item['action'] !== 'exists') {
+                    continue;
+                }
+
+                // A module left by an earlier extraction, possibly from another style's area: it must hold this
+                // area's content, or the area would show someone else's.
+                $gap = $this->moduleVisibilityGap((int) $item['module_id'])
+                    ?? ($this->moduleHoldsLayout((int) $item['module_id'], $this->translatedLayout($layout, $translations, $item['language']))
+                        ? null
+                        : 'its content is not this area\'s content');
 
                 if ($gap !== null) {
                     $hidden[] = ['language' => $item['language'], 'module_id' => $item['module_id'], 'reason' => $gap];
@@ -268,7 +277,7 @@ class ThemeExtractToModulesTool extends AbstractTool
 
             if ($hidden !== []) {
                 return [
-                    'error' => 'An existing module would stand in for the ' . $area . ' area but does not show to every visitor on every page, as the area does. Publish it for Public on all pages, or delete it so a new one is created.',
+                    'error' => 'An existing module would stand in for the ' . $area . ' area, but it does not show this area\'s content to every visitor on every page. Fix the module (published, Public, all pages, no end date, this content), or delete it so a new one is created.',
                     'code' => 'module_not_visible',
                     'modules' => $hidden,
                     'area' => $area,
@@ -336,11 +345,7 @@ class ThemeExtractToModulesTool extends AbstractTool
             }
 
             $lang = $item['language'];
-            $translatedLayout = $layout;
-
-            if (isset($translations[$lang]) && is_array($translations[$lang])) {
-                $translatedLayout = (new YooThemeLayoutProcessor())->patchLayoutArray($translatedLayout, $translations[$lang]);
-            }
+            $translatedLayout = $this->translatedLayout($layout, $translations, $lang);
 
             $content = json_encode($translatedLayout, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -965,6 +970,35 @@ class ThemeExtractToModulesTool extends AbstractTool
             ->bind(':id', $styleId, ParameterType::INTEGER);
 
         $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * @param array<string, mixed> $layout
+     * @param array<string, mixed> $translations
+     * @return array<string, mixed>
+     */
+    private function translatedLayout(array $layout, array $translations, string $lang): array
+    {
+        return isset($translations[$lang]) && is_array($translations[$lang])
+            ? (new YooThemeLayoutProcessor())->patchLayoutArray($layout, $translations[$lang])
+            : $layout;
+    }
+
+    /**
+     * @param array<string, mixed> $layout
+     */
+    private function moduleHoldsLayout(int $moduleId, array $layout): bool
+    {
+        $content = $this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select($this->db->quoteName('content'))
+                ->from($this->db->quoteName('#__modules'))
+                ->where($this->db->quoteName('id') . ' = :id')
+                ->bind(':id', $moduleId, ParameterType::INTEGER)
+        )->loadResult();
+        $decoded = is_string($content) ? json_decode($content, true) : null;
+
+        return is_array($decoded) && $this->layoutsAreEquivalent($decoded, $layout);
     }
 
     private function layoutsAreEquivalent(array $left, array $right): bool
