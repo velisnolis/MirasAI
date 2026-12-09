@@ -70,8 +70,18 @@ $regex['treat_as_php'] = '1';
 $regexAttached = $service->mergeSimpleParams($regex, $flags, $condition7);
 check('attaching to a regex or PHP item keeps regex and PHP on', [$regexAttached['regex'], $regexAttached['treat_as_php']], ['1', '1']);
 
-check('params that do not decode get the simple defaults', $service->mergeSimpleParams([], $flags, null), $service->buildSimpleParams($flags, null));
-check('params missing some keys get the defaults for those only', $service->mergeSimpleParams(['max_replacements' => '2'], $flags, null)['max_replacements'] . '/' . $service->mergeSimpleParams(['max_replacements' => '2'], $flags, null)['enable_in_title'], '2/1');
+// ReReplacer's own default for a missing key can differ from the simple one: enable_in_feeds is 1 there, 0 here.
+$sparse = $service->mergeSimpleParams(['max_replacements' => '2'], $flags, null);
+check('a key the item lacks stays absent, for ReReplacer to default', [array_key_exists('enable_in_feeds', $sparse), $sparse['max_replacements']], [false, '2']);
+check('params that do not decode get only the owned keys', array_keys($service->mergeSimpleParams([], $flags, null)), ['word_search', 'casesensitive', 'strip_p_tags', 'has_conditions', 'condition_id', 'condition_alias', 'condition_name']);
+
+// validateSimplePayload() needs no database either.
+$deleter = ['name' => 'Remove promo', 'search' => 'Old promo text', 'replace' => '', 'area' => 'body', 'description' => '', 'published' => 1, 'params' => json_encode($existing)];
+check('renaming a rule with an empty replace is allowed', $service->validateSimplePayload(['name' => 'Remove old promo'], true, $deleter)['errors'], []);
+check('an edit that sets replace to empty is refused', $service->validateSimplePayload(['replace' => ''], true, $deleter)['errors'], ["Field 'replace' is required."]);
+check('creating a rule with an empty replace is refused', $service->validateSimplePayload(['name' => 'x', 'search' => 'Old promo text', 'replace' => ''])['errors'], ["Field 'replace' is required."]);
+$shortWithCondition = ['name' => 'CTA home', 'search' => 'CTA', 'replace' => 'Book now', 'area' => 'body', 'description' => '', 'published' => 1, 'params' => json_encode($existing)];
+check('a short search passes when the item keeps its condition', $service->validateSimplePayload(['replace' => 'Book today'], true, $shortWithCondition, true)['errors'], []);
 
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

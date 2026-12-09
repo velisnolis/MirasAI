@@ -252,7 +252,10 @@ class RereplacerService
             ];
         }
 
-        $validated = $this->validateSimplePayload($payload, true, $row, $condition !== null);
+        // The condition the item ends up with: omitting condition_id keeps the linked one, 0 removes it. A short
+        // search is narrow enough when that final condition is there, even if this call does not pass it.
+        $finalCondition = $conditionWasProvided ? $condition : $this->conditionSummaryFromParams($params);
+        $validated = $this->validateSimplePayload($payload, true, $row, $finalCondition !== null);
 
         if ($validated['errors'] !== []) {
             return [
@@ -262,7 +265,6 @@ class RereplacerService
         }
 
         $data = $validated['data'];
-        $finalCondition = $conditionWasProvided ? $condition : $this->conditionSummaryFromParams($params);
         $mergedParams = $this->mergeSimpleParams($params, $data, $finalCondition);
 
         $item = (object) [
@@ -497,7 +499,9 @@ class RereplacerService
             $errors[] = 'Field \'search\' is required.';
         }
 
-        if ($data['replace'] === '') {
+        // An empty replace removes the matched text in ReReplacer. The simple tools do not create such a rule, but an
+        // edit that leaves replace out keeps the one the item has.
+        if ($data['replace'] === '' && (!$partial || array_key_exists('replace', $payload))) {
             $errors[] = 'Field \'replace\' is required.';
         }
 
@@ -626,7 +630,8 @@ class RereplacerService
     /**
      * The params of an existing item after a simple edit. Only the keys the simple tools own change: the three
      * flags and the linked condition. Every other setting the item has (a replacement limit, title or feed scope,
-     * tag selection...) is kept, and the simple defaults only fill keys the item does not have yet.
+     * tag selection...) is kept. A key the item lacks stays absent, so ReReplacer applies its own default, which
+     * can differ from the simple one (enable_in_feeds is 1 in ReReplacer, 0 for items the simple tools create).
      *
      * @param array<string, mixed> $existing
      * @return array<string, mixed>
@@ -639,7 +644,7 @@ class RereplacerService
             'strip_p_tags' => !empty($data['strip_p_tags']) ? '1' : '0',
         ];
 
-        return array_merge($this->buildSimpleParams($data, $condition), $existing, $owned, $this->conditionParams($condition));
+        return array_merge($existing, $owned, $this->conditionParams($condition));
     }
 
     /**
