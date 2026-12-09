@@ -213,9 +213,10 @@ final class LayoutSnapshots
      * @return array<string, mixed> the begun snapshot to pass to finishWrite(), or an error
      */
     /**
-     * $expectedRestoreEtag (restores only): the restore_etag the target must still have. It is compared with the
-     * fields captured here, the ones the write replaces, before a snapshot row is added: a mismatch is stale_etag
-     * and leaves no row, so retention cannot purge the snapshot being restored.
+     * Restores only: $expectedStored is storedFingerprint() from the restore's first check, and $expectedRestoreEtag
+     * the restore_etag the target must still have. Both are checked before a snapshot row is added, so a mismatch is
+     * stale_etag and leaves no row, and retention cannot purge the snapshot being restored. The fingerprint catches a
+     * save made by another request since that check even when this request still has the old value cached.
      */
     public function begin(
         string $storage,
@@ -224,6 +225,7 @@ final class LayoutSnapshots
         ?string $postStorage = null,
         array $extra = [],
         ?string $expectedRestoreEtag = null,
+        ?string $expectedStored = null,
     ): array {
         $refused = $this->refusal($storage, $targetId);
 
@@ -231,9 +233,11 @@ final class LayoutSnapshots
             return $refused;
         }
 
-        if ($expectedRestoreEtag !== null) {
-            // Another request may have saved the target since this one read it: read it past this request's cache.
-            $this->forgetCached();
+        if ($expectedStored !== null && !hash_equals($expectedStored, $this->storedFingerprint($storage, $targetId))) {
+            return [
+                'error' => 'The target was saved again while the restore was being prepared. Nothing was written. Run the dry run again for a fresh restore_etag.',
+                'code' => 'stale_etag',
+            ];
         }
 
         $captured = $this->capture($storage, $targetId, $postStorage);
@@ -444,22 +448,33 @@ final class LayoutSnapshots
      * @param array<string, mixed> $begun from begin()
      */
     /**
-     * Drops what this request has cached, so the next read sees what other requests saved. Only this request's
-     * memory: clearing an entry in the shared store of a persistent cache (alloptions above all) would let another
-     * request put a stale copy back, for every autoloaded option. A persistent cache that cannot flush its runtime
-     * layer is left alone, and the check runs on what this request sees.
+     * A fingerprint of the rows that hold the target, read with $wpdb past every object cache: the option, or
+     * post_content and the post's layout meta rows. Persistent cache drop-ins differ in what they keep per request
+     * and in what a runtime flush does, so the restore compares the database itself rather than refreshing a cache.
      */
-    private function forgetCached(): void
+    public function storedFingerprint(string $storage, string $targetId): string
     {
-        if (function_exists('wp_cache_supports') && wp_cache_supports('flush_runtime')) {
-            wp_cache_flush_runtime();
+        global $wpdb;
 
-            return;
+        if ($storage === 'post') {
+            $keys = YoothemeWpHelper::POST_LAYOUT_META_KEYS;
+            $placeholders = implode(', ', array_fill(0, count($keys), '%s'));
+            $stored = [
+                $wpdb->get_var($wpdb->prepare("SELECT post_content FROM {$wpdb->posts} WHERE ID = %d", (int) $targetId)),
+                $wpdb->get_col($wpdb->prepare(
+                    "SELECT CONCAT(meta_id, ':', meta_key, ':', meta_value) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key IN ({$placeholders}) ORDER BY meta_id",
+                    (int) $targetId,
+                    ...$keys,
+                )),
+            ];
+        } else {
+            $stored = $wpdb->get_var($wpdb->prepare(
+                "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1",
+                $storage === 'template' ? 'yootheme' : 'widget_builderwidget',
+            ));
         }
 
-        if (!wp_using_ext_object_cache()) {
-            wp_cache_flush();
-        }
+        return hash('sha256', serialize($stored));
     }
 
     public function abandon(array $begun): void

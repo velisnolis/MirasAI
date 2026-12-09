@@ -25,6 +25,12 @@ final class SnapshotFakeWpdb
 {
     public string $prefix = 'wp_';
 
+    public string $options = 'wp_options';
+
+    public string $posts = 'wp_posts';
+
+    public string $postmeta = 'wp_postmeta';
+
     public int $insert_id = 0;
 
     public string $last_error = '';
@@ -83,6 +89,19 @@ final class SnapshotFakeWpdb
             return (string) $this->maxAllowedPacket;
         }
 
+        // The stubbed options and posts, as the database stores them (arrays serialized).
+        if (str_contains($sql, "FROM {$this->options} ")) {
+            $name = (string) $args[0];
+
+            return array_key_exists($name, $GLOBALS['test_options']) ? self::stored($GLOBALS['test_options'][$name]) : null;
+        }
+
+        if (str_contains($sql, "FROM {$this->posts} ")) {
+            $post = $GLOBALS['test_posts'][(int) $args[0]] ?? null;
+
+            return $post === null ? null : (string) $post->post_content;
+        }
+
         $rows = $this->select($sql, $args);
 
         return $rows === [] ? null : reset($rows[0]);
@@ -91,7 +110,20 @@ final class SnapshotFakeWpdb
     /** @return list<string> */
     public function get_col(string|SnapshotFakeSql $query): array
     {
-        [$sql] = $this->unpack($query);
+        [$sql, $args] = $this->unpack($query);
+
+        if (str_contains($sql, "FROM {$this->postmeta} ")) {
+            $meta = $GLOBALS['test_meta'][(int) $args[0]] ?? [];
+            $rows = [];
+
+            foreach (array_slice($args, 1) as $id => $key) {
+                if (array_key_exists($key, $meta)) {
+                    $rows[] = "{$id}:{$key}:" . self::stored($meta[$key]);
+                }
+            }
+
+            return $rows;
+        }
 
         return str_starts_with($sql, 'SHOW COLUMNS') && $this->installed ? $this->columns : [];
     }
@@ -190,6 +222,11 @@ final class SnapshotFakeWpdb
     }
 
     /** @return array{0: string, 1: list<mixed>} */
+    private static function stored(mixed $value): string
+    {
+        return is_array($value) || is_object($value) ? serialize($value) : (string) $value;
+    }
+
     private function unpack(string|SnapshotFakeSql $query): array
     {
         return is_string($query) ? [$query, []] : [$query->sql, $query->args];

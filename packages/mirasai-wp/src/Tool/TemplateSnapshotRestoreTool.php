@@ -127,6 +127,8 @@ class TemplateSnapshotRestoreTool extends AbstractTool
             ];
         }
 
+        // What the database holds now, before the preview reads the history; begin() compares it again.
+        $stored = $dryRun ? null : $snapshots->storedFingerprint($storage, $targetId);
         $preview = $this->preview($snapshots, $row, $current, $fields);
 
         if ($dryRun) {
@@ -137,9 +139,8 @@ class TemplateSnapshotRestoreTool extends AbstractTool
             ];
         }
 
-        // The preview read the history after the check above: begin() checks if_match again, on the fields it
-        // captures, before it adds a snapshot row.
-        $begun = $snapshots->begin($storage, $targetId, $this->getName(), $postStorage, [], $ifMatch);
+        // The preview read the history after the checks above: begin() checks again, before it adds a snapshot row.
+        $begun = $snapshots->begin($storage, $targetId, $this->getName(), $postStorage, [], $ifMatch, $stored);
 
         if (isset($begun['error'])) {
             return $begun;

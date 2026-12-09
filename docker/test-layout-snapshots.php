@@ -222,25 +222,6 @@ namespace {
         return true;
     }
 
-    function wp_cache_supports(string $feature): bool
-    {
-        return $feature === 'flush_runtime';
-    }
-
-    function wp_cache_flush_runtime(): bool
-    {
-        if (is_array($GLOBALS['test_option_cache'])) {
-            $GLOBALS['test_option_cache'] = [];
-        }
-
-        return true;
-    }
-
-    function wp_using_ext_object_cache(): bool
-    {
-        return true;
-    }
-
     function get_current_user_id(): int
     {
         return 3;
@@ -503,10 +484,10 @@ namespace {
     $raced = restore(1, $etag, false);
     $sharedCalls = $GLOBALS['test_shared_cache_calls'];
     $GLOBALS['test_option_cache'] = null;
-    check('an edit made while the restore reads its history is stale_etag, past the option cache', [$raced['code'] ?? null, isset($raced['expected_etag'])], ['stale_etag', true]);
+    check('an edit made while the restore reads its history is stale_etag, though this request has the option cached', $raced['code'] ?? null, 'stale_etag');
     check('and the edit is not overwritten', $helper->resolveTarget(['key' => 'tpl1'])['layout'] ?? null, page('Concurrent'));
     check('and no snapshot row is added', count($db->rows), $rows);
-    check('and the shared store of the cache is not touched, only this request\'s memory', $sharedCalls, []);
+    check('and no object cache is cleared or flushed for it', $sharedCalls, []);
 
     $db->age(1, 31 * 86400);
     check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');
@@ -533,8 +514,8 @@ namespace {
     };
     $raced = restore($oldest, (string) $etags[$oldest], false);
     check('with 20 snapshots, restoring the oldest during an edit is stale_etag', [count($etags), $raced['code'] ?? null], [20, 'stale_etag']);
-    $retry = restore($oldest, (string) ($raced['expected_etag'] ?? ''), false);
-    check('and the retry with expected_etag still finds that snapshot and restores it', [$retry['code'] ?? null, $retry['restored'] ?? null], [null, true]);
+    $retry = restore($oldest, (string) array_column(snapshotsFor(['key' => 'tpl9', 'limit' => 100]), 'restore_etag', 'snapshot_id')[$oldest], false);
+    check('and a retry with a fresh restore_etag still finds that snapshot and restores it', [$retry['code'] ?? null, $retry['restored'] ?? null], [null, true]);
     check('the layout is the oldest one', $helper->resolveTarget(['key' => 'tpl9'])['layout'] ?? null, page('v0'));
 
     echo "\n=== post meta: byte for byte ===\n";
