@@ -1,6 +1,6 @@
 {
   "name": "@miras/mirasai-wp",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "private": true,
   "description": "MirasAI WordPress host plugin.",
   "scripts": {

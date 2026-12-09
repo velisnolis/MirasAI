@@ -12,7 +12,7 @@ namespace Mirasai\Library;
  */
 final class Mirasai
 {
-    public const VERSION = '0.18.0';
+    public const VERSION = '0.18.1';
     public const CONTRACT_VERSION = '1';
 
     private function __construct() {}
