@@ -48,6 +48,8 @@ require_once $pluginSrc . '/Tool/TemplateElementReplaceChildrenTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementBatchTool.php';
 require_once $pluginSrc . '/Tool/TemplateReadTool.php';
 require_once $pluginSrc . '/Tool/TemplateTranslateTool.php';
+require_once $pluginSrc . '/Tool/TemplateSnapshotListTool.php';
+require_once $pluginSrc . '/Tool/TemplateSnapshotRestoreTool.php';
 require_once $pluginSrc . '/Tool/TemplateCreateTool.php';
 require_once $pluginSrc . '/Tool/TemplateLayoutInitTool.php';
 require_once $pluginSrc . '/Tool/TemplateOrder.php';

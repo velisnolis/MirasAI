@@ -347,6 +347,14 @@ tools answer `post_layout_missing` or `article_layout_missing`.
 has no text and no layout, with the etag of `content/read` as `if_match`; then
 `template/element-add` builds on it from `parent_path: "root"`.
 
+Every element write, and `template/translate` (and `template/widget-translate`
+on WordPress) with `overwrite`, first saves the raw fields it is about to
+overwrite and answers `snapshot_id`; with no snapshot there is no write
+(`snapshot_failed`). `template/snapshot-list` lists the snapshots of a target
+with a `restore_etag`, and `template/snapshot-restore` puts one back as it was,
+dry run first. A restore leaves its own snapshot. Snapshots last 30 days, 20 per
+target. See `docs/layout-snapshots.md`.
+
 On WordPress, `menu/position-list` shows which menu sits in each YOOtheme
 position and `menu/position-assign` puts an existing menu in one (`navbar`,
 `dialog-mobile`…). A site with no menu in any position can show no header at

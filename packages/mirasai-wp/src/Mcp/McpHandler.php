@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mirasai\WordPress\Mcp;
 
 use Mirasai\WordPress\Tool\AbstractTool;
+use Mirasai\WordPress\Tool\LayoutSnapshotStore;
 use Mirasai\WordPress\Tool\RuntimeSettings;
 use Mirasai\WordPress\Tool\ToolArgumentValidator;
 use Mirasai\WordPress\Tool\ToolRegistry;
@@ -169,6 +170,7 @@ class McpHandler
 
         if ($permissions['risk_level'] !== AbstractTool::RISK_READ) {
             self::attributeToClient($headers);
+            LayoutSnapshotStore::setClient(McpActionRecord::client($headers));
         }
 
         try {

@@ -99,6 +99,12 @@ class SystemDiagnoseTool extends AbstractTool
                     'style_update_tool' => 'template/style-update',
                     'compiles_less_on_this_host' => false,
                     'compiler_tools' => ['mirasai/style-preview', 'mirasai/style-update', 'mirasai/style-verify'],
+                    // Layout writes refuse with snapshot_failed while the table is missing.
+                    'layout_snapshots' => [
+                        'available' => LayoutSnapshotStore::isAvailable(),
+                        'list_tool' => 'template/snapshot-list',
+                        'restore_tool' => 'template/snapshot-restore',
+                    ],
                 ]),
                 'sandbox' => [
                     'status_tool' => 'sandbox/status',

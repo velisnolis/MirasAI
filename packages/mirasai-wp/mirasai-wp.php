@@ -76,6 +76,9 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateElementTypesTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateElementSchemaTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateSourceTypesTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateElementSourceReadTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutSnapshotMath.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutSnapshotStore.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutSnapshots.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/AbstractTemplateElementWriteTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SourceListPaths.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateElementSourcePreviewTool.php';
@@ -97,6 +100,8 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateSetStatusTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateMoveTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateDuplicateTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateWidgetTranslateTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateSnapshotListTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateSnapshotRestoreTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleReadTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleSourcesTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleCreateTool.php';
@@ -124,6 +129,25 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Cli/MirasaiCliCommand.php';
 \Mirasai\WordPress\Admin\DashboardPage::register();
 \Mirasai\WordPress\Updater\GitHubFeedUpdater::register();
 \Mirasai\WordPress\Cli\MirasaiCliCommand::register();
+
+// The layout snapshot table. Automatic updates do not run the activation hook, so plugins_loaded checks the
+// schema version too; maybeInstall() returns at once when it matches.
+register_activation_hook(__FILE__, static function (bool $networkWide = false): void {
+    if ($networkWide && is_multisite()) {
+        foreach (get_sites(['fields' => 'ids', 'number' => 0]) as $siteId) {
+            switch_to_blog((int) $siteId);
+            \Mirasai\WordPress\Tool\LayoutSnapshotStore::maybeInstall(true);
+            restore_current_blog();
+        }
+
+        return;
+    }
+
+    \Mirasai\WordPress\Tool\LayoutSnapshotStore::maybeInstall(true);
+});
+add_action('plugins_loaded', static function (): void {
+    \Mirasai\WordPress\Tool\LayoutSnapshotStore::maybeInstall();
+});
 
 add_action('rest_api_init', static function (): void {
     $registry = \Mirasai\WordPress\Tool\ToolRegistry::buildDefault();

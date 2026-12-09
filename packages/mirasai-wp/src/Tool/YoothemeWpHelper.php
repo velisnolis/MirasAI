@@ -6,8 +6,8 @@ namespace Mirasai\WordPress\Tool;
 
 class YoothemeWpHelper
 {
-    /** @var list<string> */
-    private const POST_LAYOUT_META_KEYS = [
+    /** @var list<string> the post meta keys YOOtheme reads a layout from, in the order it tries them */
+    public const POST_LAYOUT_META_KEYS = [
         '_yootheme_page',
         'yootheme_page',
         '_yootheme_builder',
@@ -382,7 +382,8 @@ class YoothemeWpHelper
                 ];
             }
 
-            update_post_meta($postId, $metaKey, $this->encodeLayoutLike($layout, $target['raw_value'] ?? null));
+            // update_post_meta() unslashes its input: without wp_slash() the \" inside the JSON lose their backslash.
+            update_post_meta($postId, $metaKey, wp_slash($this->encodeLayoutLike($layout, $target['raw_value'] ?? null)));
 
             return $this->invalidateBuilderCache();
         }
@@ -584,7 +585,7 @@ class YoothemeWpHelper
     /**
      * @return array<string, mixed>|null
      */
-    private function extractCommentLayout(string $content): ?array
+    public function extractCommentLayout(string $content): ?array
     {
         if (!preg_match('/<!--\\s*(\\{.*\\})\\s*-->/sU', $content, $matches)) {
             return null;

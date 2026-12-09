@@ -125,6 +125,8 @@ POST /wp-json/mirasai/v1/checks/cache/purge
 - `template/style-update`
 - `template/translate`
 - `template/widget-translate`
+- `template/snapshot-list`
+- `template/snapshot-restore`
 - `menu/position-list`
 - `menu/position-assign`
 - `acf/status`

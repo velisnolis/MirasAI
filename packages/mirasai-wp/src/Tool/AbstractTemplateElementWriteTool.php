@@ -253,6 +253,8 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
         }
 
         $newEtag = $this->previewEtag($helper, $target, $mutation['layout']);
+        $wouldChange = !hash_equals($target['etag'], $newEtag);
+        $snapshotId = null;
 
         if ($dryRun) {
             $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
@@ -273,7 +275,45 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
                 ];
             }
 
-            [$cache, $collectionEtag] = $this->writeTargetLayout($helper, $freshTarget, $mutation['layout']);
+            // The raw fields this write overwrites, saved first: no snapshot, no write.
+            $snapshots = new LayoutSnapshots($helper);
+            $begun = $snapshots->begin(
+                $freshTarget['storage'],
+                (string) $freshTarget['id'],
+                $this->getName(),
+                $freshTarget['storage'] === 'post' ? self::postStorageOf($freshTarget) : null,
+            );
+
+            if (isset($begun['error'])) {
+                return $begun;
+            }
+
+            $snapshotId = $begun['snapshot_id'];
+
+            try {
+                [$cache, $collectionEtag] = $this->writeTargetLayout($helper, $freshTarget, $mutation['layout']);
+                $check = $snapshots->finishWrite($begun, $mutation['layout']);
+            } catch (\Throwable $exception) {
+                $snapshots->abandon($begun);
+
+                return [
+                    'error' => 'The layout write failed: ' . $exception->getMessage() . ' It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
+                    'code' => 'write_failed',
+                    'snapshot_id' => $snapshotId,
+                ];
+            }
+
+            if (!$check['written']) {
+                return [
+                    'error' => 'The layout did not read back as written. It may be partly saved; template/snapshot-list and template/snapshot-restore with this snapshot_id put the previous layout back.',
+                    'code' => 'write_not_persisted',
+                    'snapshot_id' => $snapshotId,
+                    'cache' => $cache,
+                ];
+            }
+
+            // The etag of what was saved, which a CMS filter may have changed: the next if_match.
+            $newEtag = (string) $check['etag_after'];
         }
 
         // A post keeps plain HTML in front of its layout; the write says whether it still matches.
@@ -287,7 +327,7 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
             'id' => $target['id'],
             'label' => $target['label'],
             'dry_run' => $dryRun,
-            'would_change' => !hash_equals($target['etag'], $newEtag),
+            'would_change' => $wouldChange,
             'old_etag' => $target['etag'],
             'new_etag' => $newEtag,
             'collection_etag' => $collectionEtag,
@@ -298,6 +338,10 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
             $response['fallback_content'] = $fallbackContent;
         }
 
+        if ($snapshotId !== null) {
+            $response['snapshot_id'] = $snapshotId;
+        }
+
         if ($dryRun) {
             $response['action'] = 'preview';
             $response['note'] = 'No changes were written. Retry with confirm_guarded_write=true and the same if_match if the preview is still current.';
@@ -306,6 +350,20 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
         }
 
         return $response;
+    }
+
+    /**
+     * The storage a post target's layout was read from: its meta key, or post_content for the comment.
+     *
+     * @param array<string, mixed> $target
+     */
+    private static function postStorageOf(array $target): string
+    {
+        $meta = is_array($target['meta'] ?? null) ? $target['meta'] : [];
+
+        return ($meta['source'] ?? '') === 'post_meta' && is_string($meta['meta_key'] ?? null)
+            ? $meta['meta_key']
+            : 'post_content';
     }
 
     /**

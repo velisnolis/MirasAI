@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Mirasai\Plugin\Mirasai\Yootheme\Tool;
 
 use Mirasai\Library\Tool\AbstractTool;
+use Mirasai\Library\Tool\LayoutSnapshotMath;
+use Mirasai\Library\Tool\LayoutSnapshots;
 use Mirasai\Library\Tool\YooThemeHelper;
 use Mirasai\Library\Tool\YooThemeLayoutProcessor;
 
@@ -201,9 +203,74 @@ class TemplateTranslateTool extends AbstractTool
             $sourceLanguageWasScoped = true;
         }
 
-        $cache = $dryRun
-            ? ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run']
-            : $this->yooHelper->writeTemplates($templates);
+        $snapshots = null;
+        $begun = null;
+
+        // Overwriting an existing translation: snapshot its layout first. A new one has nothing to keep.
+        if (!$dryRun && $existingTargetKey !== null) {
+            $snapshots = new LayoutSnapshots($this->db, $this->yooHelper);
+            $begun = $snapshots->begin('template', (string) $existingTargetKey, $this->getName(), [
+                'source' => ['key' => $key, 'scoping_intended' => $sourceLanguageWasScoped, 'scoping_confirmed' => null],
+            ]);
+
+            if (isset($begun['error'])) {
+                return $begun;
+            }
+        }
+
+        $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
+        $targetEtag = $this->yooHelper->buildTemplateEtag($targetTemplate);
+        $check = null;
+
+        try {
+            if (!$dryRun) {
+                $cache = $this->yooHelper->writeTemplates($templates);
+            }
+
+            if ($snapshots !== null && $begun !== null) {
+                // The layout is checked by finishWrite(); the name, language and the source's scoping here.
+                $saved = $this->yooHelper->loadTemplates();
+                $scopingConfirmed = $sourceLanguageWasScoped
+                    ? $this->yooHelper->getTemplateLanguage($saved[$key] ?? []) === $sourceLanguage
+                    : null;
+                $recordWritten = is_array($saved[$targetKey] ?? null)
+                    && LayoutSnapshotMath::restFingerprint($saved[$targetKey], 'layout') === LayoutSnapshotMath::restFingerprint($targetTemplate, 'layout')
+                    && $scopingConfirmed !== false;
+                $check = $snapshots->finishWrite(
+                    $begun,
+                    $translatedLayout['layout'],
+                    ['source' => ['scoping_confirmed' => $scopingConfirmed]],
+                    $recordWritten,
+                );
+            }
+        } catch (\Throwable $exception) {
+            if ($snapshots === null || $begun === null) {
+                throw $exception;
+            }
+
+            $snapshots->abandon($begun);
+
+            return [
+                'error' => 'The translated template write failed: ' . $exception->getMessage() . ' It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
+                'code' => 'write_failed',
+                'target_key' => $existingTargetKey,
+                'snapshot_id' => $begun['snapshot_id'],
+            ];
+        }
+
+        if ($check !== null && $begun !== null) {
+            if (!$check['written']) {
+                return [
+                    'error' => 'The translated template did not read back as written. It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
+                    'code' => 'write_not_persisted',
+                    'target_key' => $existingTargetKey,
+                    'snapshot_id' => $begun['snapshot_id'],
+                    'cache' => $cache,
+                ];
+            }
+
+            $targetEtag = (string) $check['etag_after'];
+        }
 
         $response = [
             'source_key' => $key,
@@ -213,13 +280,17 @@ class TemplateTranslateTool extends AbstractTool
             'action' => $existingTargetKey !== null ? 'updated' : 'created',
             'name' => $targetTemplate['name'],
             'source_etag' => $currentSourceEtag,
-            'target_etag' => $this->yooHelper->buildTemplateEtag($targetTemplate),
+            'target_etag' => $targetEtag,
             'collection_etag' => $this->yooHelper->buildTemplatesEtag($templates),
             'has_static_text' => $hasStaticText,
             'source_language_scoped' => $sourceLanguageWasScoped,
             'source_template_language' => $sourceTemplateLanguage === '' ? '*' : $sourceTemplateLanguage,
             'cache' => $cache,
         ];
+
+        if ($begun !== null) {
+            $response['snapshot_id'] = $begun['snapshot_id'];
+        }
 
         if ($dryRun) {
             $response['note'] = 'No changes were written. Retry with confirm_guarded_write=true and the same if_match if the preview is still current.';

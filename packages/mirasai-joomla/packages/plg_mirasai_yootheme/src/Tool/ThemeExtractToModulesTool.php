@@ -560,7 +560,8 @@ class ThemeExtractToModulesTool extends AbstractTool
             ];
         }
 
-        $backupReference = $this->storeThemeAreaBackup($styleId, $area, $existingContent, $position);
+        // The backup goes into the same params that are written below: a separate write would be overwritten.
+        $backupReference = $this->addThemeAreaBackup($params, $styleId, $area, $existingContent, $position);
 
         // Update the config
         $config[$area]['content'] = $modulePositionLayout;
@@ -953,13 +954,16 @@ class ThemeExtractToModulesTool extends AbstractTool
         return $normalised;
     }
 
-    private function storeThemeAreaBackup(
+    /**
+     * @param array<string, mixed> $params the template style params the caller is about to write
+     */
+    private function addThemeAreaBackup(
+        array &$params,
         int $styleId,
         string $area,
         array $content,
         string $position,
     ): string {
-        $params = $this->loadTemplateStyleParams($styleId) ?? [];
         $timestamp = gmdate('YmdHis');
         $backupReference = sprintf('style:%d:theme-area:%s:%s', $styleId, $area, $timestamp);
 
@@ -981,8 +985,6 @@ class ThemeExtractToModulesTool extends AbstractTool
         while (count($params['mirasai_backups']['theme_areas']) > self::MIRASAI_BACKUP_LIMIT) {
             array_shift($params['mirasai_backups']['theme_areas']);
         }
-
-        $this->writeTemplateStyleParams($styleId, $params);
 
         return $backupReference;
     }
