@@ -13,10 +13,21 @@ namespace Mirasai\Plugin\Mirasai\Yootheme\Tool;
  * start later counts too, as it will); otherwise
  * the default among the styles of enabled templates, which is the language's own default (home = the language code)
  * when the language filter plugin is enabled and that default exists, and the site default (home = '1') otherwise.
- * Expects $this->db and getPublishedLanguages() from AbstractTool.
+ * Expects $this->db, getPublishedLanguages() and detectLikelySourceLanguage() from AbstractTool.
  */
 trait StyleLanguagesTrait
 {
+    /**
+     * The language a style's own content (its theme areas, its theme menu) is written in: the one language the style
+     * serves when it serves just one, otherwise the site's likely source language.
+     */
+    protected function styleSourceLanguage(int $styleId): string
+    {
+        $served = $this->languagesServedByStyle($styleId);
+
+        return count($served) === 1 ? $served[0] : $this->detectLikelySourceLanguage();
+    }
+
     /**
      * @return list<string>
      */
