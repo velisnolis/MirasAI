@@ -217,7 +217,7 @@ class TemplateSnapshotRestoreTool extends AbstractTool
             'snapshot_created_at' => gmdate('Y-m-d\TH:i:s\Z', $row['created_at']),
             'snapshot_outcome' => $row['outcome'],
             'target_has_layout' => $readEtag !== null,
-            'would_change' => !LayoutSnapshotMath::sameFields($current['fields'], $fields),
+            'would_change' => !LayoutSnapshotMath::sameFields($current['fields'], $fields, $kind),
             'later_snapshots' => array_reverse($later),
             'current_state_in_history' => $inHistory,
             'elements_before' => LayoutSnapshotMath::countByType($snapshots->decodeLayout($kind, $current['fields'])),

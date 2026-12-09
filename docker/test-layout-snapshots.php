@@ -290,7 +290,25 @@ namespace {
 
     check('canonical sorts object keys at every depth', LayoutSnapshotMath::canonical(['b' => 1, 'a' => ['d' => 1, 'c' => 2]]), '{"a":{"c":2,"d":1},"b":1}');
     check('canonical keeps list order', LayoutSnapshotMath::canonical([3, 1, 2]), '[3,1,2]');
-    check('canonical gives 1.0 and 1 the same text, as the JSON writers store them', LayoutSnapshotMath::canonical([1.0]) === LayoutSnapshotMath::canonical([1]), true);
+    check('canonical gives 1.0 and 1, or -0.0 and 0, the same text, as the JSON writers store them', [
+        LayoutSnapshotMath::canonical([1.0]) === LayoutSnapshotMath::canonical([1]),
+        LayoutSnapshotMath::canonical([-0.0]) === LayoutSnapshotMath::canonical([0]),
+    ], [true, true]);
+    check('exact canonical keeps them apart', [
+        LayoutSnapshotMath::canonical([1.0], true) === LayoutSnapshotMath::canonical([1], true),
+        LayoutSnapshotMath::canonical([-0.0], true) === LayoutSnapshotMath::canonical([0], true),
+    ], [false, false]);
+    check('an object with list keys out of order is not the list', [
+        LayoutSnapshotMath::canonical(['p' => [1 => 'B', 0 => 'A']]) === LayoutSnapshotMath::canonical(['p' => ['A', 'B']]),
+        LayoutSnapshotMath::restoreEtag('template', ['layout' => ['exists' => true, 'value' => ['p' => [1 => 'B', 0 => 'A']]]])
+            === LayoutSnapshotMath::restoreEtag('template', ['layout' => ['exists' => true, 'value' => ['p' => ['A', 'B']]]]),
+        LayoutSnapshotMath::sameFields(['layout' => ['exists' => true, 'value' => [1 => 'B', 0 => 'A']]], ['layout' => ['exists' => true, 'value' => ['A', 'B']]]),
+    ], [false, false, false]);
+    check('only post meta held as an array keeps its types', [
+        LayoutSnapshotMath::keepsTypes('post_meta', ['yootheme_page' => ['exists' => true, 'value' => []]]),
+        LayoutSnapshotMath::keepsTypes('post_meta', ['yootheme_page' => ['exists' => true, 'value' => '{}']]),
+        LayoutSnapshotMath::keepsTypes('template', ['layout' => ['exists' => true, 'value' => []]]),
+    ], [true, false, false]);
     check(
         'restore_etag does not depend on key order',
         LayoutSnapshotMath::restoreEtag('widget', ['content' => ['value' => 'x', 'exists' => true]]),
@@ -523,6 +541,20 @@ namespace {
     $write = updateText(['post_id' => 21], $read['etag'], 'Array change');
     $done = restore($write['snapshot_id'], (string) snapshotsFor(['post_id' => 21])[0]['restore_etag'], false);
     check('a meta array comes back with 1.0 still a float', [$done['restored'] ?? null, $GLOBALS['test_meta'][21]['yootheme_page'] === $arrayLayout], [true, true]);
+    $write = updateText(['post_id' => 21], $helper->resolveTarget(['post_id' => 21])['etag'], 'Array again');
+    // The meta goes back to the snapshot's layout with 1 where it held 1.0: only the type differs.
+    $GLOBALS['test_meta'][21]['yootheme_page'] = $arrayLayout;
+    $floatEtag = (string) snapshotsFor(['post_id' => 21])[0]['restore_etag'];
+    $intLayout = $arrayLayout;
+    $intLayout['children'][0]['props']['opacity'] = 1;
+    $GLOBALS['test_meta'][21]['yootheme_page'] = $intLayout;
+    $intEtag = (string) snapshotsFor(['post_id' => 21])[0]['restore_etag'];
+    check('a meta array that turned 1.0 into 1 has another restore_etag', [$intEtag !== $floatEtag, restore($write['snapshot_id'], $floatEtag, true)['code'] ?? null], [true, 'stale_etag']);
+    check('and putting the float back would change it', restore($write['snapshot_id'], $intEtag, true)['would_change'] ?? null, true);
+    $GLOBALS['test_meta_dropped'] = true;
+    $kept = restore($write['snapshot_id'], $intEtag, false);
+    $GLOBALS['test_meta_dropped'] = false;
+    check('so a restore the meta did not take is not restored', [$kept['restored'] ?? null, $kept['code'] ?? null], [null, 'write_not_persisted']);
     $object = (new LayoutSnapshotStore())->insert('post', '21', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => ['o' => new stdClass()]]]]);
     check('a value JSON cannot keep exactly is refused, so the write is not made', $object['code'] ?? null, 'snapshot_failed');
 
@@ -570,6 +602,13 @@ namespace {
     check('a template write stores 1.0 as before, so etags and preview tokens do not change', [$write['code'] ?? null, preg_match('/"opacity":1[,}]/', $GLOBALS['test_options']['yootheme']) === 1], [null, true]);
     $done = restore($write['snapshot_id'], (string) snapshotsFor(['key' => 'tplf'])[0]['restore_etag'], false);
     check('and the template restore of a layout with 1.0 is restored', [$done['restored'] ?? $done['code'] ?? null, json_decode($GLOBALS['test_options']['yootheme'], true)['templates']['tplf']['layout'] == $floatLayout], [true, true]);
+    // -0.0 is stored by the JSON writer as -0, which reads back as 0: still restored.
+    $zeroLayout = page('Zero');
+    $zeroLayout['children'][0]['props']['margin'] = -0.0;
+    $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => ['tplz' => ['name' => 'Zero', 'type' => 'single-post', 'layout' => $zeroLayout]]], JSON_PRESERVE_ZERO_FRACTION);
+    $write = updateText(['key' => 'tplz'], $helper->resolveTarget(['key' => 'tplz'])['etag'], 'Zero change');
+    $done = restore($write['snapshot_id'], (string) snapshotsFor(['key' => 'tplz'])[0]['restore_etag'], false);
+    check('a template restore of a layout with -0.0 is restored', [$done['restored'] ?? $done['code'] ?? null, json_decode($GLOBALS['test_options']['yootheme'], true)['templates']['tplz']['layout'] == $zeroLayout], [true, true]);
     $floatWidget = json_encode($floatLayout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
     $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $floatWidget;
     $read = $helper->resolveTarget(['widget_id' => 'builderwidget-2']);

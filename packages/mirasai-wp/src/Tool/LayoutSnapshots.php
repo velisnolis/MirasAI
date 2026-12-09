@@ -278,7 +278,9 @@ final class LayoutSnapshots
     public function finishWrite(array $begun, array $intendedLayout, array $payloadChanges = [], bool $recordWritten = true): array
     {
         $before = $this->decodeLayout($begun['kind'], $begun['fields']);
-        $changeExpected = $before === null || LayoutSnapshotMath::canonical($before) !== LayoutSnapshotMath::canonical($intendedLayout);
+        // Post meta held as an array is written as it is, types and all; every other layout goes through JSON.
+        $exact = LayoutSnapshotMath::keepsTypes($begun['kind'], $begun['fields']);
+        $changeExpected = $before === null || LayoutSnapshotMath::canonical($before, $exact) !== LayoutSnapshotMath::canonical($intendedLayout, $exact);
         $after = $this->capture($begun['storage'], $begun['target_id'], $begun['post_storage']);
         $etag = $this->readEtag($begun['storage'], $begun['target_id']);
         $written = $recordWritten && $after !== null && $etag !== null;
@@ -290,8 +292,8 @@ final class LayoutSnapshots
         if ($written && $changeExpected) {
             $now = $this->decodeLayout($after['kind'], $after['fields']);
 
-            if (LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'])
-                || ($before !== null && $now !== null && LayoutSnapshotMath::canonical($before) === LayoutSnapshotMath::canonical($now))
+            if (LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'], $begun['kind'])
+                || ($before !== null && $now !== null && LayoutSnapshotMath::canonical($before, $exact) === LayoutSnapshotMath::canonical($now, $exact))
             ) {
                 $written = false;
             }
@@ -310,7 +312,7 @@ final class LayoutSnapshots
     public function finishRestore(array $begun, array $restored): array
     {
         $after = $this->capture($begun['storage'], $begun['target_id'], $begun['post_storage']);
-        $written = $after !== null && LayoutSnapshotMath::sameFields($after['fields'], $restored);
+        $written = $after !== null && LayoutSnapshotMath::sameFields($after['fields'], $restored, $begun['kind']);
 
         return $this->finish($begun, $written, $written ? $this->readEtag($begun['storage'], $begun['target_id']) : null);
     }

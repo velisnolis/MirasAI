@@ -30,17 +30,45 @@ final class LayoutSnapshotMath
     public const OUTCOME_UNCERTAIN = 'uncertain';
 
     /**
-     * JSON with the keys of every object sorted, so the same value always gives the same text. 1.0 and 1 give the
-     * same text, as every JSON layout writer of both hosts (and YOOtheme's own) stores them: comparing them apart
-     * would call a faithful JSON write a failure. The snapshot payload itself keeps the exact value.
+     * JSON with the keys of every object sorted, so the same value always gives the same text; an object stays an
+     * object after sorting, so it never matches a list. By default the value is first taken through JSON as every
+     * layout writer of both hosts (and YOOtheme's own) stores it, so 1.0 and 1, or -0.0 and 0, give the same text:
+     * comparing them apart would call a faithful JSON write a failure. $exact keeps every type, for a value its
+     * storage keeps as PHP types (see keepsTypes()). The snapshot payload itself always keeps the exact value.
      *
      * @param mixed $value
      */
-    public static function canonical($value): string
+    public static function canonical($value, bool $exact = false): string
     {
-        $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (!$exact) {
+            $stored = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $value = is_string($stored) ? json_decode($stored, true) : $value;
+        }
+
+        $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
         return is_string($encoded) ? $encoded : '';
+    }
+
+    /**
+     * Whether a snapshot's raw fields are stored with their PHP types: WordPress post meta held as an array is
+     * serialized, so 1.0 stays a float there. Every other field is text or a JSON layout.
+     *
+     * @param array<string, array{exists: bool, value: mixed}> $fields
+     */
+    public static function keepsTypes(string $kind, array $fields): bool
+    {
+        if ($kind !== 'post_meta') {
+            return false;
+        }
+
+        foreach ($fields as $field) {
+            if (is_array($field) && is_array($field['value'] ?? null)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -50,7 +78,7 @@ final class LayoutSnapshotMath
      */
     public static function restoreEtag(string $kind, array $fields): string
     {
-        return hash('sha256', self::canonical([$kind, $fields]));
+        return hash('sha256', self::canonical([$kind, $fields], self::keepsTypes($kind, $fields)));
     }
 
     /**
@@ -69,9 +97,11 @@ final class LayoutSnapshotMath
      * @param array<string, array{exists: bool, value: mixed}> $a
      * @param array<string, array{exists: bool, value: mixed}> $b
      */
-    public static function sameFields(array $a, array $b): bool
+    public static function sameFields(array $a, array $b, string $kind = ''): bool
     {
-        return self::canonical($a) === self::canonical($b);
+        $exact = self::keepsTypes($kind, $a) || self::keepsTypes($kind, $b);
+
+        return self::canonical($a, $exact) === self::canonical($b, $exact);
     }
 
     /**
@@ -167,14 +197,16 @@ final class LayoutSnapshotMath
             return $value;
         }
 
-        if (!array_is_list($value)) {
-            ksort($value, SORT_STRING);
-        }
-
         foreach ($value as $key => $item) {
             $value[$key] = self::sortKeys($item);
         }
 
-        return $value;
+        if (array_is_list($value)) {
+            return $value;
+        }
+
+        ksort($value, SORT_STRING);
+
+        return (object) $value;
     }
 }

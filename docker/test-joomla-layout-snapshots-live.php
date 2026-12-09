@@ -7,7 +7,9 @@
  * Everything it writes (an article, three modules, two templates, snapshot rows, and the retention purges those
  * writes run) happens inside one database transaction that is always rolled back, so it leaves nothing behind
  * and removes nothing that was there. It needs the tables it touches on InnoDB and refuses to run otherwise.
- * While it runs (a few seconds) the rows it writes are locked; use a test site.
+ * What a rollback does not undo: the inserts use up auto-increment ids, and every write (and the end of the run)
+ * empties the Builder's cache groups, page cache included, as any MirasAI write does. While it runs (a few
+ * seconds) the rows it writes are locked. Use a test site.
  *
  * Run as the site's user, with the PHP CLI the site uses:
  *   php docker/test-joomla-layout-snapshots-live.php /path/to/joomla
@@ -193,6 +195,24 @@ try {
     $current = $snapshots->capture('template', 'mirasaisnaptest');
     $done = restoreTool(['snapshot_id' => $begun['snapshot_id'], 'if_match' => LayoutSnapshotMath::restoreEtag('template', $current['fields']), 'confirm_guarded_write' => true]);
     check('its restore is restored, 1 and 1.0 being the same value', [$done['restored'] ?? $done['code'] ?? null, $helper->loadTemplates()['mirasaisnaptest']['layout'] == $floatLayout], [true, true]);
+
+    // -0.0 written straight into the stored JSON, since the writer would already store it as -0.
+    $zeroLayout = page('Zero');
+    $zeroLayout['children'][0]['props']['margin'] = -0.0;
+    $stored = json_decode((string) scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), true);
+    $stored['templates']['mirasaisnapzero'] = ['name' => 'MirasAI snapshot test, -0.0', 'type' => 'com_content.article', 'query' => [], 'layout' => $zeroLayout];
+    $db->setQuery(str_replace('#__', $db->getPrefix(), 'UPDATE #__extensions SET custom_data = '
+        . $db->quote(json_encode($stored, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION))
+        . " WHERE element = 'yootheme' AND folder = 'system'"))->execute();
+    check('the stored JSON holds -0.0', str_contains((string) scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), '"margin":-0.0'), true);
+    $begun = $snapshots->begin('template', 'mirasaisnapzero', 'test');
+    $changed = $helper->loadTemplates();
+    $helper->setTemplateLayout($changed['mirasaisnapzero'], page('Zero change'));
+    $helper->writeTemplates($changed);
+    check('a write over it is written', $snapshots->finishWrite($begun, page('Zero change'))['written'], true);
+    $current = $snapshots->capture('template', 'mirasaisnapzero');
+    $done = restoreTool(['snapshot_id' => $begun['snapshot_id'], 'if_match' => LayoutSnapshotMath::restoreEtag('template', $current['fields']), 'confirm_guarded_write' => true]);
+    check('and its restore, which the writer stores as -0, is restored', [$done['restored'] ?? $done['code'] ?? null, $helper->loadTemplates()['mirasaisnapzero']['layout'] == $zeroLayout], [true, true]);
 
     echo "\n=== read etags ===\n";
 

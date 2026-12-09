@@ -285,11 +285,18 @@ genera un `ADD COLUMN`.
   comprova que es descodifica exactament igual: un valor que el JSON no pot
   guardar tal qual (un objecte dins d'una meta desada com a array) torna
   `snapshot_failed` i l'escriptura no es fa. Així una meta serialitzada torna
-  exactament com era. El JSON canònic de `restore_etag` i de les comparacions,
-  en canvi, no fa servir aquesta opció: `1.0` i `1` hi donen el mateix text,
-  com als escriptors de layouts dels dos hosts (i al Builder), que desen `1.0`
-  com a `1`. Els escriptors, el `preview_token` i els ETags de lectura no
-  canvien.
+  exactament com era.
+- El JSON canònic de `restore_etag` i de les comparacions (`would_change`, la
+  verificació d'una escriptura o d'una restauració) ordena les claus dels
+  objectes sense convertir-los en llistes: `{"1":"B","0":"A"}` no és
+  `["A","B"]`. Compara els valors tal com els desa el suport:
+  - un layout que es desa com a JSON (plantilles, widgets, meta de text,
+    comentari, article, mòdul) passa abans pel JSON dels escriptors, que és el
+    del Builder: `1.0` i `1`, o `-0.0` i `0`, hi donen el mateix text, perquè
+    l'escriptor desa `1` i `-0` i en rellegir-los surten `1` i `0`;
+  - una meta de WordPress desada com a array es desa serialitzada amb els seus
+    tipus, i es compara exacta: `1.0` i `1` hi són diferents.
+  Els escriptors, el `preview_token` i els ETags de lectura no canvien.
 - `created_at`: sempre UTC, escrit i comparat des de PHP.
 - Les claus són ASCII binari: l'índex `target` fa 120 bytes i dues claus que
   PHP distingeix per majúscules no es barregen. Si un `target_id` no és ASCII o
@@ -360,6 +367,9 @@ a la mateixa branca: la còpia s'afegeix als mateixos `params` que es desen.
   comprova que el `custom_data` és igual byte a byte, que no queda cap fixture
   i que la taula de còpies té les mateixes files. Necessita les taules en
   InnoDB (si no, no s'executa) i, mentre dura, bloqueja les files que escriu.
+  El `rollback` no desfà dues coses: els IDs d'autoincrement que han fet servir
+  els inserts i el buidatge dels grups de memòria cau del Builder (també
+  `page`), que fa qualsevol escriptura de MirasAI.
   Fora de `npm test`, perquè necessita Joomla.
 - `docker/test-mcp-schema.php`: esquema de les dues eines a Joomla; i el mateix
   contracte de resposta als dos hosts (les classes no han de ser idèntiques).
