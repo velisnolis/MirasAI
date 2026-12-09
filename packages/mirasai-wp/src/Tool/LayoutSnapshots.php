@@ -151,8 +151,10 @@ final class LayoutSnapshots
     }
 
     /**
-     * Whether a snapshot's fields are exactly what its kind holds: the field names, exists flags and value types
-     * a restore of that kind writes. Anything else is unreadable and nothing is written.
+     * Whether a snapshot's fields are exactly what its kind holds: the field names, an exists flag, no value for an
+     * absent field, and a string where the storage is a text column (post_content). An option or meta value is
+     * restored as it was captured, whatever its type: capture() took it as is and the store refused anything JSON
+     * cannot keep exactly. Anything else is unreadable and nothing is written.
      *
      * @param array<mixed> $fields
      */
@@ -176,20 +178,13 @@ final class LayoutSnapshots
                 return false;
             }
 
-            $value = $field['value'];
-            $typed = match ($kind) {
-                'template' => is_array($value),
-                'widget', 'post_content' => is_string($value),
-                default => is_string($value) || is_array($value),
-            };
-
-            if ($field['exists'] ? !$typed : $value !== null) {
+            if (!$field['exists'] && $field['value'] !== null) {
                 return false;
             }
         }
 
-        // post_content always exists.
-        return $kind !== 'post_content' || $fields['post_content']['exists'];
+        // post_content always exists, as a string.
+        return $kind !== 'post_content' || ($fields['post_content']['exists'] && is_string($fields['post_content']['value']));
     }
 
     /** The etag template/read and template/element-list give for this target, or null when they give none. */
@@ -400,8 +395,8 @@ final class LayoutSnapshots
     }
 
     /**
-     * After an exception between begin() and the end of the write: mark the snapshot uncertain, if the database
-     * still answers. The caller returns the snapshot_id either way.
+     * After an exception between begin() and the end of the write: mark the snapshot uncertain and purge, if the
+     * database still answers. The caller returns the snapshot_id either way.
      *
      * @param array<string, mixed> $begun from begin()
      */
@@ -411,6 +406,12 @@ final class LayoutSnapshots
             $this->store->finish((int) $begun['snapshot_id'], LayoutSnapshotMath::OUTCOME_UNCERTAIN, null);
         } catch (\Throwable) {
             // The row stays pending, which snapshot-list reports as such.
+        }
+
+        try {
+            $this->store->purge($begun['storage'], $begun['target_id']);
+        } catch (\Throwable) {
+            // Retention is best effort: the next write purges again.
         }
     }
 

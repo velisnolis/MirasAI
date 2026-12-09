@@ -162,7 +162,7 @@ class YooThemeHelper
             ->update($this->db->quoteName('#__extensions'))
             ->set(
                 $this->db->quoteName('custom_data') . ' = ' . $this->db->quote(
-                    json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION)
                 )
             )
             ->where('element = ' . $this->db->quote('yootheme'))
@@ -239,7 +239,7 @@ class YooThemeHelper
      */
     public function setArticleLayout(array &$article, array $layout): void
     {
-        $article['fulltext'] = '<!-- ' . json_encode($layout, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ' -->';
+        $article['fulltext'] = '<!-- ' . json_encode($layout, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION) . ' -->';
     }
 
     /**
@@ -347,7 +347,7 @@ class YooThemeHelper
      */
     public function setModuleLayout(array &$module, array $layout): void
     {
-        $module['content'] = json_encode($layout, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+        $module['content'] = json_encode($layout, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION) ?: '{}';
     }
 
     /**

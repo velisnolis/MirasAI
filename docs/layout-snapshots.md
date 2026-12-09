@@ -129,8 +129,10 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
     (i, si la verificació va fallar, que no se sap si es va fer);
   - el recompte d'elements per tipus, abans i després.
 - **Rebutja:** una còpia que no té exactament els camps del seu `kind`, amb
-  `exists` booleà i el tipus que aquell camp desa (`snapshot_unreadable`, abans
-  de tocar res), una revisió de WordPress (`revision_not_writable`), una còpia vençuda (`snapshot_expired`), un destí que no existeix
+  `exists` booleà, cap valor si el camp no existia i un text on la columna és
+  de text (`post_content`, l'article i el mòdul de Joomla): `snapshot_unreadable`,
+  abans de tocar res. Un valor d'opció, de meta o de plantilla es restaura tal
+  com es va capturar, sigui del tipus que sigui (també `null`), una revisió de WordPress (`revision_not_writable`), una còpia vençuda (`snapshot_expired`), un destí que no existeix
   (`target_not_found`), un `if_match` que no és el `restore_etag` actual
   (`stale_etag`) i, a WordPress, una entrada on el suport de la còpia no
   tornaria a ser l'actiu després de restaurar (`storage_changed`). La regla
@@ -178,8 +180,9 @@ No hi ha `snapshot-read` a la v1.
    els camps bruts del destí i l'ETag que en dona el lector d'aquell destí (el
    mateix que tornen `template/read` o `template/element-list`), que és
    l'`etag_before`. És `NULL` quan el lector no en dona cap: un destí sense
-   layout llegible, als dos hosts (a Joomla, `template/element-list` tampoc no
-   llegeix una plantilla, un article o un mòdul sense layout). A WordPress, una
+   layout llegible (a Joomla, un article o un mòdul; una plantilla sense
+   `layout` conserva l'ETag del registre, com el dona `template/read`, i la
+   previsualització en diu `target_has_layout: false` pel layout descodificat). A WordPress, una
    revisió es rebutja aquí (`revision_not_writable`): `update_post_meta()` desa
    la meta d'una revisió a l'entrada mare, i l'escriptura canviaria la pàgina
    publicada, no el destí de la còpia.
@@ -224,7 +227,8 @@ No hi ha `snapshot-read` a la v1.
 **La còpia no s'esborra mai perquè l'escriptura falli.** Si el pas 4 o el 5
 fallen, la còpia queda amb `outcome = uncertain` i la resposta d'error porta
 l'`snapshot_id`; també quan salta una excepció després d'inserir-la
-(`write_failed`), si la base de dades encara respon per marcar-la. Una fallada
+(`write_failed`), si la base de dades encara respon per marcar-la, i aquell
+camí també purga. Una fallada
 de la purga no fa fallar l'escriptura: la següent purga ho torna a provar. Una fallada en buidar la memòria cau o regenerar el text pla
 no toca la còpia. L'ETag i l'estat són camps separats: `etag_after` pot ser
 `NULL` amb `outcome = written` si el destí ha quedat sense layout llegible.
@@ -275,7 +279,10 @@ genera un `ADD COLUMN`.
   comprova que es descodifica exactament igual: un valor que el JSON no pot
   guardar tal qual (un objecte dins d'una meta desada com a array) torna
   `snapshot_failed` i l'escriptura no es fa. El JSON canònic de `restore_etag`
-  i de les comparacions també distingeix `1.0` d'`1`.
+  i de les comparacions també distingeix `1.0` d'`1`, i els escriptors de layouts
+  dels dos hosts (plantilles, widgets, meta, comentari, article, mòdul) desen
+  amb la mateixa opció, perquè una restauració es rellegeixi tal com és a la
+  còpia. Els ETags de lectura no canvien de fórmula.
 - `created_at`: sempre UTC, escrit i comparat des de PHP.
 - Les claus són ASCII binari: l'índex `target` fa 120 bytes i dues claus que
   PHP distingeix per majúscules no es barregen. Si un `target_id` no és ASCII o
@@ -308,7 +315,8 @@ La taula no es crea mai durant una escriptura de layout:
   esperades; si `dbDelta()` falla, es torna a provar al cap de 10 minuts (no a
   cada petició), o tot seguit en reactivar el plugin. Reactivar-lo també torna
   a crear la taula quan l'opció de versió hi és però la taula no (una migració
-  que copia `wp_options` i se la deixa). `uninstall.php` esborra la
+  que copia `wp_options` i se la deixa); en una activació de xarxa, la
+  comprovació de la taula es fa per a cada lloc. `uninstall.php` esborra la
   taula i l'opció; en un multilloc, de cada lloc.
 - **En temps d'execució**, si la taula no hi és, les escriptures que han de
   deixar còpia tornen `snapshot_failed` amb `fix` (reinstal·lar o actualitzar
@@ -337,6 +345,11 @@ a la mateixa branca: la còpia s'afegeix als mateixos `params` que es desen.
   quan l'escriptura falla o no es desa, `snapshot_failed` sense taula,
   `snapshot_too_large`, `restore_etag`, `matches_current_state`,
   `current_state_in_history`, `partial_restore`, `storage_changed`.
+- `docker/test-joomla-layout-snapshots-live.php`: el mateix a Joomla, sobre un
+  web de proves amb el paquet instal·lat (no hi ha arnès de Joomla amb stubs):
+  camps vàlids, valors exactes, ETags de lectura, què compta com a escrit,
+  `abandon()` i la retenció. Crea i esborra les seves fixtures i deixa el
+  `custom_data` igual byte a byte. Fora de `npm test`, perquè necessita Joomla.
 - `docker/test-mcp-schema.php`: esquema de les dues eines a Joomla; i el mateix
   contracte de resposta als dos hosts (les classes no han de ser idèntiques).
 - Webs de proves, per a cada `kind` (plantilla i widget; entrada amb meta i amb

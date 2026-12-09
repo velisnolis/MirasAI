@@ -21,7 +21,8 @@ final class LayoutSnapshotStore
 
     private static string $client = 'unknown';
 
-    private static ?bool $available = null;
+    /** @var array<string, bool> per table name: a network activation switches sites within one request */
+    private static array $available = [];
 
     private static ?int $payloadLimit = null;
 
@@ -97,7 +98,7 @@ final class LayoutSnapshotStore
         }
 
         dbDelta(self::createTableSql());
-        self::$available = null;
+        unset(self::$available[self::table()]);
 
         if (self::isAvailable()) {
             // Autoloaded: plugins_loaded reads it on every request.
@@ -120,20 +121,21 @@ final class LayoutSnapshotStore
     {
         global $wpdb;
 
-        if (self::$available !== null) {
-            return self::$available;
+        $table = self::table();
+
+        if (isset(self::$available[$table])) {
+            return self::$available[$table];
         }
 
-        $table = self::table();
         $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
 
         if ($found !== $table) {
-            return self::$available = false;
+            return self::$available[$table] = false;
         }
 
         $columns = $wpdb->get_col('SHOW COLUMNS FROM ' . $table);
 
-        return self::$available = is_array($columns) && array_diff(self::COLUMNS, $columns) === [];
+        return self::$available[$table] = is_array($columns) && array_diff(self::COLUMNS, $columns) === [];
     }
 
     /**

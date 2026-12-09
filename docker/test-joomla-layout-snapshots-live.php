@@ -1,0 +1,243 @@
+<?php
+/**
+ * Layout snapshots on a real Joomla: LayoutSnapshots, its store and template/snapshot-restore against the
+ * site's own database, with the MirasAI package installed. docker/test-layout-snapshots.php covers WordPress with
+ * stubs; Joomla has no such harness, so this runs on a test site instead.
+ *
+ * It adds one article, two YOOtheme Builder modules and one template, and removes them at the end, with every
+ * snapshot row it made. The YOOtheme custom_data is put back byte for byte. Use a test site: for the length of
+ * the run the template list holds one more template.
+ *
+ * Run as the site's user, with the PHP CLI the site uses:
+ *   php docker/test-joomla-layout-snapshots-live.php /path/to/joomla
+ */
+
+declare(strict_types=1);
+
+$root = rtrim((string) ($argv[1] ?? ''), '/');
+
+if ($root === '' || !is_file($root . '/configuration.php')) {
+    fwrite(STDERR, "Usage: php test-joomla-layout-snapshots-live.php /path/to/joomla\n");
+    exit(2);
+}
+
+$_SERVER['HTTP_HOST'] ??= 'localhost';
+$_SERVER['REQUEST_URI'] ??= '/';
+$_SERVER['REQUEST_METHOD'] ??= 'GET';
+$_SERVER['SCRIPT_NAME'] ??= '/index.php';
+
+const _JEXEC = 1;
+define('JPATH_BASE', $root);
+require JPATH_BASE . '/includes/defines.php';
+require JPATH_BASE . '/includes/framework.php';
+
+use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseInterface;
+use Mirasai\Library\Tool\LayoutSnapshotMath;
+use Mirasai\Library\Tool\LayoutSnapshots;
+use Mirasai\Library\Tool\LayoutSnapshotStore;
+use Mirasai\Library\Tool\YooThemeHelper;
+use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateReadTool;
+use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateSnapshotRestoreTool;
+
+$container = Factory::getContainer();
+$container->alias('session.web', 'session.web.site')
+    ->alias('session', 'session.web.site')
+    ->alias('JSession', 'session.web.site')
+    ->alias(Joomla\CMS\Session\Session::class, 'session.web.site')
+    ->alias(Joomla\Session\Session::class, 'session.web.site')
+    ->alias(Joomla\Session\SessionInterface::class, 'session.web.site');
+Factory::$application = $container->get(Joomla\CMS\Application\SiteApplication::class);
+
+// Outside the CMS request the namespace map is not loaded, and the YOOtheme plugin declares no namespace.
+JLoader::registerNamespace('Mirasai\\Library', JPATH_LIBRARIES . '/mirasai/src');
+JLoader::registerNamespace('Mirasai\\Plugin\\Mirasai\\Yootheme', JPATH_PLUGINS . '/mirasai/yootheme/src');
+
+$db = $container->get(DatabaseInterface::class);
+$helper = new YooThemeHelper($db);
+$store = new LayoutSnapshotStore($db);
+$snapshots = new LayoutSnapshots($db, $helper, $store);
+
+$passed = 0;
+$failed = 0;
+
+function check(string $label, mixed $actual, mixed $expected): void
+{
+    global $passed, $failed;
+
+    if ($actual === $expected) {
+        echo "[PASS] {$label}\n";
+        $passed++;
+
+        return;
+    }
+
+    echo "[FAIL] {$label}\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n";
+    $failed++;
+}
+
+/** @return array<string, mixed> */
+function page(string $text): array
+{
+    return ['type' => 'layout', 'version' => '5.0.54', 'children' => [
+        ['type' => 'section', 'props' => [], 'children' => [['type' => 'row', 'props' => [], 'children' => [['type' => 'column', 'props' => [], 'children' => [
+            ['type' => 'text', 'props' => ['content' => $text]],
+            ['type' => 'headline', 'props' => ['content' => 'Snapshot test']],
+        ]]]]]],
+    ]];
+}
+
+function scalar(string $sql): mixed
+{
+    global $db;
+
+    return $db->setQuery(str_replace('#__', $db->getPrefix(), $sql))->loadResult();
+}
+
+/** A copy of an existing row with new values: the site's own columns and defaults, whatever its version. */
+function cloneRow(string $table, array $changes): int
+{
+    global $db;
+
+    $row = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName($table))->order('id ASC'), 0, 1)->loadAssoc();
+
+    if (!is_array($row)) {
+        throw new RuntimeException("{$table} has no row to copy.");
+    }
+
+    unset($row['id']);
+    $object = (object) array_replace($row, ['asset_id' => 0, 'checked_out' => null, 'checked_out_time' => null], $changes);
+    $db->insertObject($table, $object, 'id');
+
+    return (int) $object->id;
+}
+
+function restoreTool(array $arguments): array
+{
+    return (new TemplateSnapshotRestoreTool())->handle($arguments);
+}
+
+if (!$store->isAvailable()) {
+    fwrite(STDERR, "The layout snapshot table is missing: install MirasAI 0.18.0 or later first.\n");
+    exit(2);
+}
+
+$tricky = '<p class="lead">Price: $10 at C:\\dir</p>' . "\n" . '<a href="x">"quoted"</a>';
+$json = json_encode(page($tricky), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$customData = scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'");
+$firstSnapshot = (int) scalar('SELECT COALESCE(MAX(id), 0) FROM #__mirasai_layout_snapshots') + 1;
+$articleId = $rawModule = $commentModule = $otherModule = 0;
+
+try {
+    $articleId = cloneRow('#__content', [
+        'title' => 'MirasAI snapshot test', 'alias' => 'mirasai-snapshot-test-' . getmypid(), 'state' => 0,
+        'introtext' => '<div>Plain text</div>', 'fulltext' => "<!-- {$json} -->",
+    ]);
+    $rawModule = cloneRow('#__modules', ['title' => 'MirasAI snapshot test raw', 'module' => 'mod_yootheme_builder', 'published' => 0, 'position' => '', 'content' => $json]);
+    $commentModule = cloneRow('#__modules', ['title' => 'MirasAI snapshot test comment', 'module' => 'mod_yootheme_builder', 'published' => 0, 'position' => '', 'content' => "<!-- {$json} -->"]);
+    $otherModule = cloneRow('#__modules', ['title' => 'MirasAI snapshot test custom', 'module' => 'mod_custom', 'published' => 0, 'position' => '', 'content' => $json]);
+
+    $templates = $helper->loadTemplates();
+    $floatLayout = page('Float');
+    $floatLayout['children'][0]['props']['opacity'] = 1.0;
+    $templates['mirasaisnaptest'] = ['name' => 'MirasAI snapshot test', 'type' => 'com_content.article', 'query' => [], 'layout' => $floatLayout];
+    $templates['mirasaisnapnone'] = ['name' => 'MirasAI snapshot test, no layout', 'type' => 'com_content.article', 'query' => []];
+    $helper->writeTemplates($templates);
+
+    echo "=== snapshot fields a restore accepts ===\n";
+
+    check('a template layout of any type is readable, an absent one with a value is not', [
+        LayoutSnapshots::validFields('template', 'template', ['layout' => ['exists' => true, 'value' => null]]),
+        LayoutSnapshots::validFields('template', 'template', ['layout' => ['exists' => false, 'value' => null]]),
+        LayoutSnapshots::validFields('template', 'template', ['layout' => ['exists' => false, 'value' => []]]),
+    ], [true, true, false]);
+    check('an article needs fulltext and introtext, both present strings', [
+        LayoutSnapshots::validFields('article', 'article', ['fulltext' => ['exists' => true, 'value' => 'a'], 'introtext' => ['exists' => true, 'value' => 'b']]),
+        LayoutSnapshots::validFields('article', 'article', ['fulltext' => ['exists' => true, 'value' => 'a']]),
+        LayoutSnapshots::validFields('article', 'article', ['fulltext' => ['exists' => true, 'value' => 'a'], 'introtext' => ['exists' => true, 'value' => null]]),
+    ], [true, false, false]);
+    check('a module needs its content as a string, and the kind must be its storage', [
+        LayoutSnapshots::validFields('module', 'module', ['content' => ['exists' => true, 'value' => null]]),
+        LayoutSnapshots::validFields('module', 'article', ['content' => ['exists' => true, 'value' => 'x']]),
+    ], [false, false]);
+
+    $forged = $store->insert('article', (string) $articleId, 'article', 'test', null, null, ['fields' => ['fulltext' => ['exists' => true, 'value' => 'x']]]);
+    $introBefore = scalar("SELECT introtext FROM #__content WHERE id = {$articleId}");
+    check('an article snapshot without introtext is unreadable', restoreTool(['snapshot_id' => $forged['id'], 'if_match' => 'x', 'confirm_guarded_write' => true])['code'] ?? null, 'snapshot_unreadable');
+    check('and introtext is not emptied', scalar("SELECT introtext FROM #__content WHERE id = {$articleId}"), $introBefore);
+
+    echo "\n=== exact values ===\n";
+
+    check('a payload JSON cannot keep exactly is refused', $store->insert('template', 'x', 'template', 'test', null, null, ['fields' => ['layout' => ['exists' => true, 'value' => ['o' => new stdClass()]]]])['code'] ?? null, 'snapshot_failed');
+    check('custom_data keeps 1.0 on write', str_contains((string) scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), '"opacity":1.0'), true);
+
+    $begun = $snapshots->begin('template', 'mirasaisnaptest', 'test');
+    $changed = $helper->loadTemplates();
+    $helper->setTemplateLayout($changed['mirasaisnaptest'], page('Changed'));
+    $helper->writeTemplates($changed);
+    $check = $snapshots->finishWrite($begun, page('Changed'));
+    check('a template write is written', $check['written'], true);
+    $current = $snapshots->capture('template', 'mirasaisnaptest');
+    $done = restoreTool(['snapshot_id' => $begun['snapshot_id'], 'if_match' => LayoutSnapshotMath::restoreEtag('template', $current['fields']), 'confirm_guarded_write' => true]);
+    check('its restore reads back with 1.0 still a float', [$done['restored'] ?? $done['code'] ?? null, $helper->loadTemplates()['mirasaisnaptest']['layout'] === $floatLayout], [true, true]);
+
+    echo "\n=== read etags ===\n";
+
+    $read = (new TemplateReadTool())->handle(['key' => 'mirasaisnapnone']);
+    check('a template without layout keeps the record etag template/read gives', [$snapshots->readEtag('template', 'mirasaisnapnone'), $snapshots->readEtag('template', 'mirasaisnapnone') !== null], [$read['etag'] ?? 'no etag', true]);
+    check('a module that is not a Builder module has none', $snapshots->readEtag('module', (string) $otherModule), null);
+    $db->setQuery(str_replace('#__', $db->getPrefix(), "UPDATE #__content SET `fulltext` = '<p>No builder</p>' WHERE id = {$articleId}"))->execute();
+    check('nor an article without its Builder comment', $snapshots->readEtag('article', (string) $articleId), null);
+    $none = $store->insert('template', 'mirasaisnapnone', 'template', 'test', null, null, ['fields' => ['layout' => ['exists' => true, 'value' => page('Back')]]]);
+    $noneNow = $snapshots->capture('template', 'mirasaisnapnone');
+    $preview = restoreTool(['snapshot_id' => $none['id'], 'if_match' => LayoutSnapshotMath::restoreEtag('template', $noneNow['fields']), 'dry_run' => true]);
+    check('the restore preview of a template without layout says so', $preview['target_has_layout'] ?? null, false);
+
+    echo "\n=== what counts as written ===\n";
+
+    $commentBefore = scalar("SELECT content FROM #__modules WHERE id = {$commentModule}");
+    $begun = $snapshots->begin('module', (string) $commentModule, 'test');
+    $module = $helper->loadModule($commentModule);
+    $same = $helper->getModuleLayout($module);
+    $helper->setModuleLayout($module, $same);
+    $helper->writeModuleLayout($module);
+    $check = $snapshots->finishWrite($begun, $same);
+    $after = scalar("SELECT content FROM #__modules WHERE id = {$commentModule}");
+    check('a comment module re-saved as raw JSON with the same layout is written', [str_starts_with((string) $commentBefore, '<!--'), str_starts_with((string) $after, '{'), $check['written']], [true, true, true]);
+
+    $begun = $snapshots->begin('module', (string) $rawModule, 'test');
+    $check = $snapshots->finishWrite($begun, page('Never written'));
+    check('a change that did not land is uncertain', [$check['written'], $store->get($begun['snapshot_id'], true)['outcome'] ?? null], [false, 'uncertain']);
+
+    $begun = $snapshots->begin('module', (string) $rawModule, 'test');
+    $module = $helper->loadModule($rawModule);
+    $helper->setModuleLayout($module, page('Landed'));
+    $helper->writeModuleLayout($module);
+    $check = $snapshots->finishWrite($begun, page('Landed'), [], false);
+    check('a landed layout with the rest of the record not as written is uncertain', [$check['written'], $store->get($begun['snapshot_id'], true)['outcome'] ?? null], [false, 'uncertain']);
+
+    echo "\n=== failures and retention ===\n";
+
+    for ($i = 0; $i < LayoutSnapshotMath::MAX_PER_TARGET; $i++) {
+        $store->insert('module', (string) $rawModule, 'module', 'test', null, null, ['fields' => ['content' => ['exists' => true, 'value' => $json]]]);
+    }
+
+    $begun = $snapshots->begin('module', (string) $rawModule, 'test');
+    $snapshots->abandon($begun);
+    check('abandon() leaves the snapshot uncertain', $store->get($begun['snapshot_id'], true)['outcome'] ?? null, 'uncertain');
+    check('and still purges to 20', count($store->listFor('module', (string) $rawModule, 100)), LayoutSnapshotMath::MAX_PER_TARGET);
+} catch (Throwable $exception) {
+    $failed++;
+    echo '[FAIL] exception: ' . $exception->getMessage() . ' at ' . $exception->getFile() . ':' . $exception->getLine() . "\n";
+} finally {
+    $sql = static fn (string $query) => $db->setQuery(str_replace('#__', $db->getPrefix(), $query))->execute();
+    $sql('UPDATE #__extensions SET custom_data = ' . $db->quote((string) $customData) . " WHERE element = 'yootheme' AND folder = 'system'");
+    $sql("DELETE FROM #__content WHERE id = {$articleId} AND title = 'MirasAI snapshot test'");
+    $sql("DELETE FROM #__modules WHERE id IN ({$rawModule}, {$commentModule}, {$otherModule}) AND title LIKE 'MirasAI snapshot test%'");
+    $sql("DELETE FROM #__mirasai_layout_snapshots WHERE id >= {$firstSnapshot}");
+    $helper->invalidateBuilderCache();
+    check('custom_data is back byte for byte', scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), $customData);
+}
+
+echo "\n{$passed} passed, {$failed} failed\n";
+exit($failed === 0 ? 0 : 1);

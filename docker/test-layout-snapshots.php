@@ -235,9 +235,8 @@ namespace {
     {
         $GLOBALS['wpdb'] = new SnapshotFakeWpdb();
 
-        foreach (['available', 'payloadLimit'] as $property) {
-            (new ReflectionProperty(LayoutSnapshotStore::class, $property))->setValue(null, null);
-        }
+        (new ReflectionProperty(LayoutSnapshotStore::class, 'available'))->setValue(null, []);
+        (new ReflectionProperty(LayoutSnapshotStore::class, 'payloadLimit'))->setValue(null, null);
 
         return $GLOBALS['wpdb'];
     }
@@ -497,7 +496,7 @@ namespace {
     $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $widgetContent;
     $unreadable = [
         'a field its kind does not hold' => ['widget', 'builderwidget-2', 'widget', ['wrong_field' => ['exists' => true, 'value' => 'x']]],
-        'a template layout that is not an array' => ['template', 'tpl1', 'template', ['layout' => ['exists' => true, 'value' => 'x']]],
+        'an exists flag that is not a boolean' => ['template', 'tpl1', 'template', ['layout' => ['exists' => 1, 'value' => []]]],
         'post_content marked absent' => ['post', '8', 'post_content', ['post_content' => ['exists' => false, 'value' => null]]],
         'an absent field with a value' => ['widget', 'builderwidget-2', 'widget', ['content' => ['exists' => false, 'value' => 'x']]],
         'a kind that is not its storage' => ['widget', 'builderwidget-2', 'template', ['layout' => ['exists' => true, 'value' => []]]],
@@ -548,6 +547,49 @@ namespace {
     $GLOBALS['test_meta_throw'] = false;
     check('so does an exception in a restore', [$thrownRestore['code'] ?? null, $db->rows[$thrownRestore['snapshot_id'] ?? 0]['outcome'] ?? null], ['write_failed', 'uncertain']);
 
+    // Values capture() takes as they are must restore, whatever their type.
+    check('a null widget content or template layout is a readable snapshot', [
+        LayoutSnapshots::validFields('widget', 'widget', ['content' => ['exists' => true, 'value' => null]]),
+        LayoutSnapshots::validFields('template', 'template', ['layout' => ['exists' => true, 'value' => null]]),
+        LayoutSnapshots::validFields('post', 'post_content', ['post_content' => ['exists' => true, 'value' => null]]),
+    ], [true, true, false]);
+    $db = freshTable();
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $widgetContent;
+    $nullId = (new LayoutSnapshotStore())->insert('widget', 'builderwidget-2', 'widget', 't', null, null, ['fields' => ['content' => ['exists' => true, 'value' => null]]])['id'];
+    $current = LayoutSnapshotMath::restoreEtag('widget', ['content' => ['exists' => true, 'value' => $widgetContent]]);
+    $nullDone = restore($nullId, $current, false);
+    check('and it restores', [$nullDone['restored'] ?? $nullDone['code'] ?? null, array_key_exists('content', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']), $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content']], [true, true, null]);
+
+    // The writers keep 1.0 too, so a restore reads back what the snapshot holds.
+    $db = freshTable();
+    $floatLayout = page('Float');
+    $floatLayout['children'][0]['props']['opacity'] = 1.0;
+    $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => ['tplf' => ['name' => 'Float', 'type' => 'single-post', 'layout' => $floatLayout]]], JSON_PRESERVE_ZERO_FRACTION);
+    $read = $helper->resolveTarget(['key' => 'tplf']);
+    $write = updateText(['key' => 'tplf'], $read['etag'], 'Float change');
+    check('a template write keeps 1.0 in the option', str_contains($GLOBALS['test_options']['yootheme'], '"opacity":1.0'), true);
+    $done = restore($write['snapshot_id'], (string) snapshotsFor(['key' => 'tplf'])[0]['restore_etag'], false);
+    check('and the template restore reads back as written', [$done['restored'] ?? $done['code'] ?? null, json_decode($GLOBALS['test_options']['yootheme'], true)['templates']['tplf']['layout'] === $floatLayout], [true, true]);
+    $floatWidget = json_encode($floatLayout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $floatWidget;
+    $read = $helper->resolveTarget(['widget_id' => 'builderwidget-2']);
+    $write = updateText(['widget_id' => 'builderwidget-2'], $read['etag'], 'Float widget');
+    check('a widget write keeps 1.0 too', [$write['code'] ?? null, str_contains($GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], '"opacity":1.0')], [null, true]);
+
+    // A failed write still purges: retention holds on the exception path.
+    $db = freshTable();
+    $GLOBALS['test_meta'][7] = ['yootheme_page' => $raw];
+
+    for ($i = 0; $i < LayoutSnapshotMath::MAX_PER_TARGET; $i++) {
+        (new LayoutSnapshotStore())->insert('post', '7', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => $raw]]]);
+    }
+
+    $read = $helper->resolveTarget(['post_id' => 7]);
+    $GLOBALS['test_meta_throw'] = true;
+    updateText(['post_id' => 7], $read['etag'], 'Never saved');
+    $GLOBALS['test_meta_throw'] = false;
+    check('a write that throws still purges to 20', count((new LayoutSnapshotStore())->listFor('post', '7', 100)), LayoutSnapshotMath::MAX_PER_TARGET);
+
     echo "\n=== table repair ===\n";
 
     $db = freshTable();
@@ -557,6 +599,13 @@ namespace {
     check('a request trusts the version option and does not run dbDelta', $db->installed, false);
     LayoutSnapshotStore::maybeInstall(true);
     check('activation rebuilds a table missing behind the version option', [$db->installed, LayoutSnapshotStore::isAvailable()], [true, true]);
+    // A network activation switches site within one request: the next site's table is checked on its own.
+    $db->prefix = 'wp_2_';
+    $db->installed = false;
+    check('another site prefix is not taken as installed', LayoutSnapshotStore::isAvailable(), false);
+    LayoutSnapshotStore::maybeInstall(true);
+    check('and activation rebuilds that site\'s table too', $db->installed, true);
+    $db->prefix = 'wp_';
 
     echo "\n=== no table ===\n";
 

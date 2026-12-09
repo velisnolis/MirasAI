@@ -89,8 +89,9 @@ final class LayoutSnapshots
     }
 
     /**
-     * Whether a snapshot's fields are exactly what its kind holds: the field names, exists flags and value types
-     * a restore of that kind writes. Anything else is unreadable and nothing is written.
+     * Whether a snapshot's fields are exactly what its kind holds: the field names, an exists flag, no value for an
+     * absent field, and strings for the text columns of articles and modules. A template's layout is restored as
+     * it was captured, whatever its type. Anything else is unreadable and nothing is written.
      *
      * @param array<mixed> $fields
      */
@@ -113,7 +114,7 @@ final class LayoutSnapshots
             }
 
             if ($kind === 'template'
-                ? ($field['exists'] ? !is_array($field['value']) : $field['value'] !== null)
+                ? (!$field['exists'] && $field['value'] !== null)
                 : (!$field['exists'] || !is_string($field['value']))
             ) {
                 return false;
@@ -124,15 +125,18 @@ final class LayoutSnapshots
     }
 
     /**
-     * The etag the element tools check for this target, or null when they give none: the target is gone or holds
-     * no layout they can read.
+     * The etag the read tools give for this target, or null when they give none: the target is gone, or it is an
+     * article or module without a layout template/element-list can read. A template keeps the etag of its record,
+     * as template/read gives it, with or without a layout.
      */
     public function readEtag(string $storage, string $targetId): ?string
     {
-        $captured = $this->capture($storage, $targetId);
+        if ($storage !== 'template') {
+            $captured = $this->capture($storage, $targetId);
 
-        if ($captured === null || $this->decodeLayout($captured['kind'], $captured['fields']) === null) {
-            return null;
+            if ($captured === null || $this->decodeLayout($captured['kind'], $captured['fields']) === null) {
+                return null;
+            }
         }
 
         if ($storage === 'template') {
@@ -320,8 +324,8 @@ final class LayoutSnapshots
     }
 
     /**
-     * After an exception between begin() and the end of the write: mark the snapshot uncertain, if the database
-     * still answers. The caller returns the snapshot_id either way.
+     * After an exception between begin() and the end of the write: mark the snapshot uncertain and purge, if the
+     * database still answers. The caller returns the snapshot_id either way.
      *
      * @param array<string, mixed> $begun from begin()
      */
@@ -331,6 +335,12 @@ final class LayoutSnapshots
             $this->store->finish((int) $begun['snapshot_id'], LayoutSnapshotMath::OUTCOME_UNCERTAIN, null);
         } catch (\Throwable) {
             // The row stays pending, which snapshot-list reports as such.
+        }
+
+        try {
+            $this->store->purge($begun['storage'], $begun['target_id']);
+        } catch (\Throwable) {
+            // Retention is best effort: the next write purges again.
         }
     }
 
