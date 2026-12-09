@@ -9,7 +9,8 @@ namespace Mirasai\Plugin\Mirasai\Yootheme\Tool;
  * every language (its theme menu assignment, a theme area) must cover each of them, or the ones left out lose that
  * content.
  *
- * Follows how Joomla picks the style of a page: a published, current menu item that names a style gets it; otherwise
+ * Follows how Joomla picks the style of a page: a published menu item that names a style gets it (one scheduled to
+ * start later counts too, as it will); otherwise
  * the default among the styles of enabled templates, which is the language's own default (home = the language code)
  * when the language filter plugin is enabled and that default exists, and the site default (home = '1') otherwise.
  * Expects $this->db and getPublishedLanguages() from AbstractTool.
@@ -70,11 +71,9 @@ trait StyleLanguagesTrait
                 ->from($db->quoteName('#__menu'))
                 ->where($db->quoteName('client_id') . ' = 0')
                 ->where($db->quoteName('published') . ' = 1')
-                ->where('(' . $db->quoteName('publish_up') . ' IS NULL OR ' . $db->quoteName('publish_up') . ' <= :up)')
                 ->where('(' . $db->quoteName('publish_down') . ' IS NULL OR ' . $db->quoteName('publish_down') . ' >= :down)')
                 ->where($db->quoteName('template_style_id') . ' = :style')
                 ->bind(':style', $styleId)
-                ->bind(':up', $now)
                 ->bind(':down', $now)
         )->loadColumn();
 
@@ -140,8 +139,9 @@ trait StyleLanguagesTrait
             return 'its publishing has not started';
         }
 
-        if (($row['publish_down'] ?? null) !== null && (string) $row['publish_down'] < $now) {
-            return 'its publishing has finished';
+        // The theme content it replaces has no end date.
+        if (($row['publish_down'] ?? null) !== null) {
+            return 'it has a publishing end date';
         }
 
         $allPages = (int) $db->setQuery(

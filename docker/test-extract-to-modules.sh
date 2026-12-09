@@ -234,11 +234,6 @@ restore_original_state() {
   local status=$?
   local params_restored=true
 
-  if [[ -n "$ORIGINAL_FILTER" ]] && ! set_language_filter "$ORIGINAL_FILTER"; then
-    echo "Could not set the language filter plugin back to enabled=${ORIGINAL_FILTER}." >&2
-    status=1
-  fi
-
   if [[ -n "$ORIGINAL_STYLE_ID" && -n "$ORIGINAL_PARAMS" ]]; then
     local value="NULL"
     [[ "$ORIGINAL_PARAMS" == "NULL" ]] || value="UNHEX('${ORIGINAL_PARAMS#x}')"
@@ -255,9 +250,11 @@ restore_original_state() {
     status=1
   fi
 
-  # The style may still point its area at the run's module position: then the modules are all that shows it.
+  # The style may still point its area at the run's module position: then the modules are all that shows it, and
+  # the language filter stays on so they do not all show together.
   if [[ -n "$RUN_MODULES_FILE" ]] && ! $params_restored; then
     echo "Kept the modules this run created, as the style was not restored: $(run_module_ids)." >&2
+    [[ "$ORIGINAL_FILTER" == "0" ]] && echo "Left the language filter plugin enabled; it was disabled before the run." >&2
   elif [[ -n "$RUN_MODULES_FILE" ]]; then
     if ! cleanup_test_modules; then
       echo "Could not remove the modules this run created: $(run_module_ids)." >&2
@@ -265,6 +262,11 @@ restore_original_state() {
     fi
 
     rm -f "$RUN_MODULES_FILE"
+  fi
+
+  if $params_restored && [[ -n "$ORIGINAL_FILTER" ]] && ! set_language_filter "$ORIGINAL_FILTER"; then
+    echo "Could not set the language filter plugin back to enabled=${ORIGINAL_FILTER}." >&2
+    status=1
   fi
 
   exit "$status"
