@@ -131,7 +131,7 @@ class ThemeExtractToModulesTool extends AbstractTool
             return ['error' => 'mod_yootheme_builder is not installed. YOOtheme Pro is required.'];
         }
 
-        $sourceLanguage = $this->detectLikelySourceLanguage();
+        $sourceLanguage = $this->styleSourceLanguage($styleId);
 
         if (!in_array($sourceLanguage, $languages, true)) {
             return ['error' => "languages must include the source language {$sourceLanguage}."];

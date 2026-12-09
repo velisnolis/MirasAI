@@ -139,7 +139,7 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
         $themeConfig = $this->yooHelper->loadStyleConfig($styleId) ?? [];
         $themeAssignments = $this->getThemeAssignments($themeConfig, $positions);
 
-        $sourceLanguage = $this->detectLikelySourceLanguage();
+        $sourceLanguage = $this->styleSourceLanguage($styleId);
         $languageTitles = $this->getPublishedLanguageTitleMap();
         $resolvedMenutypes = [];
         $conflicts = [];
