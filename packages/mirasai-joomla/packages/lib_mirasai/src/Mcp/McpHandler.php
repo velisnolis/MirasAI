@@ -127,7 +127,8 @@ class McpHandler
                     . "Allowed tools: [{$scopes}]. All calls are being audited. "
                     . 'Use elevation/status to check elevation details.';
             } else {
-                $instructions .= 'dangerous_exec tools (file/write, file/edit, file/delete, sandbox/execute-php) '
+                $instructions .= 'dangerous_exec tools (file/write, file/edit, file/delete, sandbox/execute-php, '
+                    . 'rereplacer/create-item-simple, rereplacer/publish-item) '
                     . 'are BLOCKED on production. Ask the site administrator to activate elevation '
                     . 'in the Joomla admin panel (Components → MirasAI → Elevation). '
                     . 'Use elevation/status to check elevation state.';

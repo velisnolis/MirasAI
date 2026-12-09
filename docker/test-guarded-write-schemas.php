@@ -54,13 +54,11 @@ $toolDirectories = [
 // The example plugin is a template for new providers and has no write tool.
 const NO_GUARDED_TOOLS = ['Mirasai\\Plugin\\Mirasai\\Example\\Tool\\'];
 
-// Unreachable since 0.7.0. Reaching them needs fixes first: publish-item can publish a PHP or regex rule that the
-// admin left unpublished, without elevation; attach-condition and update-item-simple rebuild params from defaults
-// and drop settings such as a replacement limit.
+// Unreachable since 0.7.0. Reaching them needs a fix first: attach-condition and update-item-simple rebuild params
+// from defaults and drop settings such as a replacement limit. (create-item-simple and publish-item are
+// dangerous_exec instead, behind elevation on production.)
 const KNOWN_BLOCKED = [
     'rereplacer/attach-condition',
-    'rereplacer/create-item-simple',
-    'rereplacer/publish-item',
     'rereplacer/update-item-simple',
 ];
 
@@ -85,6 +83,7 @@ function check(string $label, mixed $actual, mixed $expected): void
 }
 
 $guarded = [];
+$joomlaDangerous = [];
 $guardedPerDirectory = [];
 $missing = [];
 $unreadable = [];
@@ -113,6 +112,10 @@ foreach ($toolDirectories as $namespace => $directory) {
         try {
             $tool = $reflection->newInstanceWithoutConstructor();
             $risk = $tool->getPermissions()['risk_level'] ?? null;
+
+            if ($risk === 'dangerous_exec' && !str_starts_with($namespace, 'Mirasai\\WordPress\\')) {
+                $joomlaDangerous[] = $tool->getName();
+            }
 
             if ($risk !== 'guarded_write') {
                 continue;
@@ -149,6 +152,15 @@ check('every file in the tool directories declares its class and could be read w
 check('every tool directory but the example plugin yields guarded_write tools', array_keys(array_filter($guardedPerDirectory, static fn (int $count): bool => $count === 0)), NO_GUARDED_TOOLS);
 check('the Joomla theme-area tools are among them', array_values(array_intersect(['theme/extract-to-modules', 'menu/migrate-theme-to-modules'], $guarded)), ['theme/extract-to-modules', 'menu/migrate-theme-to-modules']);
 check('every guarded_write tool declares confirm_guarded_write, except the ones blocked on purpose', $missing, KNOWN_BLOCKED);
+
+
+// On production a Joomla dangerous_exec tool runs only under an elevation grant, and the admin can only grant the
+// scopes the Elevation view lists: one missing from it could never run there.
+preg_match('/TOOL_SCOPES = \[(.*?)\n    \];/s', (string) file_get_contents($packages . '/mirasai-joomla/packages/com_mirasai/admin/src/View/Elevation/HtmlView.php'), $scopesBlock);
+preg_match_all("/^        '([a-z0-9\/-]+)' => \[/m", $scopesBlock[1] ?? '', $scopeNames);
+sort($joomlaDangerous);
+check('the two ReReplacer tools that apply directly are dangerous_exec', array_values(array_intersect(['rereplacer/create-item-simple', 'rereplacer/publish-item'], $joomlaDangerous)), ['rereplacer/create-item-simple', 'rereplacer/publish-item']);
+check('every Joomla dangerous_exec tool can be granted in the Elevation view', array_values(array_diff($joomlaDangerous, $scopeNames[1])), []);
 
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);
