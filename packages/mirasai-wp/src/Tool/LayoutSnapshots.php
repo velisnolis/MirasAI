@@ -233,7 +233,7 @@ final class LayoutSnapshots
 
         if ($expectedRestoreEtag !== null) {
             // Another request may have saved the target since this one read it: read it past this request's cache.
-            $this->forgetCached($storage, $targetId);
+            $this->forgetCached();
         }
 
         $captured = $this->capture($storage, $targetId, $postStorage);
@@ -443,17 +443,23 @@ final class LayoutSnapshots
      *
      * @param array<string, mixed> $begun from begin()
      */
-    private function forgetCached(string $storage, string $targetId): void
+    /**
+     * Drops what this request has cached, so the next read sees what other requests saved. Only this request's
+     * memory: clearing an entry in the shared store of a persistent cache (alloptions above all) would let another
+     * request put a stale copy back, for every autoloaded option. A persistent cache that cannot flush its runtime
+     * layer is left alone, and the check runs on what this request sees.
+     */
+    private function forgetCached(): void
     {
-        if ($storage === 'post') {
-            wp_cache_delete($targetId, 'posts');
-            wp_cache_delete($targetId, 'post_meta');
+        if (function_exists('wp_cache_supports') && wp_cache_supports('flush_runtime')) {
+            wp_cache_flush_runtime();
 
             return;
         }
 
-        wp_cache_delete($storage === 'template' ? 'yootheme' : 'widget_builderwidget', 'options');
-        wp_cache_delete('alloptions', 'options');
+        if (!wp_using_ext_object_cache()) {
+            wp_cache_flush();
+        }
     }
 
     public function abandon(array $begun): void

@@ -114,10 +114,15 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
   altres eines conserven els seus ETags. La confirmació el comprova dues
   vegades: abans de preparar la previsualització i, de nou, dins de `begin()`,
   sobre els camps que captura la còpia d'abans d'escriure, perquè una edició
-  feta mentre es llegeix l'historial no quedi trepitjada. A WordPress, aquesta
-  segona lectura descarta abans la memòria cau de la petició (l'opció, o el
-  `post` i les metes de l'entrada), que podria tenir encara el valor d'abans de
-  l'edició. Si falla, torna `stale_etag` sense escriure i sense afegir cap fila,
+  feta mentre es llegeix l'historial no quedi trepitjada. A WordPress, abans
+  d'aquesta segona lectura es buida la memòria de la petició
+  (`wp_cache_flush_runtime()`, o `wp_cache_flush()` si la memòria cau no és
+  persistent), que podria tenir encara el valor d'abans de l'edició. El
+  magatzem compartit d'una memòria cau persistent no es toca: esborrar-ne
+  `alloptions` deixaria que una altra petició hi tornés a posar una còpia
+  antiga de totes les opcions. Amb una memòria cau persistent que no sap buidar
+  només la memòria de la petició, la comprovació es fa sobre el que veu la
+  petició. Si falla, torna `stale_etag` sense escriure i sense afegir cap fila,
   de manera que la retenció no pot purgar la còpia que es volia restaurar.
 - **La previsualització diu:**
   - el destí, si encara existeix i si encara té layout;

@@ -205,20 +205,38 @@ namespace {
         return false;
     }
 
+    // Calls that reach the shared store of a persistent cache, which a restore must not make.
+    $GLOBALS['test_shared_cache_calls'] = [];
+
     function wp_cache_delete(string $key, string $group = ''): bool
     {
-        if ($group === 'options' && is_array($GLOBALS['test_option_cache'])) {
-            if ($key === 'alloptions') {
-                $GLOBALS['test_option_cache'] = [];
-            } else {
-                unset($GLOBALS['test_option_cache'][$key]);
-            }
-        }
+        $GLOBALS['test_shared_cache_calls'][] = "delete {$group}:{$key}";
 
         return true;
     }
 
     function wp_cache_flush(): bool
+    {
+        $GLOBALS['test_shared_cache_calls'][] = 'flush';
+
+        return true;
+    }
+
+    function wp_cache_supports(string $feature): bool
+    {
+        return $feature === 'flush_runtime';
+    }
+
+    function wp_cache_flush_runtime(): bool
+    {
+        if (is_array($GLOBALS['test_option_cache'])) {
+            $GLOBALS['test_option_cache'] = [];
+        }
+
+        return true;
+    }
+
+    function wp_using_ext_object_cache(): bool
     {
         return true;
     }
@@ -481,11 +499,14 @@ namespace {
         $state['templates']['tpl1']['layout'] = page('Concurrent');
         $GLOBALS['test_options']['yootheme'] = json_encode($state);
     };
+    $GLOBALS['test_shared_cache_calls'] = [];
     $raced = restore(1, $etag, false);
+    $sharedCalls = $GLOBALS['test_shared_cache_calls'];
     $GLOBALS['test_option_cache'] = null;
     check('an edit made while the restore reads its history is stale_etag, past the option cache', [$raced['code'] ?? null, isset($raced['expected_etag'])], ['stale_etag', true]);
     check('and the edit is not overwritten', $helper->resolveTarget(['key' => 'tpl1'])['layout'] ?? null, page('Concurrent'));
     check('and no snapshot row is added', count($db->rows), $rows);
+    check('and the shared store of the cache is not touched, only this request\'s memory', $sharedCalls, []);
 
     $db->age(1, 31 * 86400);
     check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');
