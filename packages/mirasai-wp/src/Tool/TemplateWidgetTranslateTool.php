@@ -221,7 +221,7 @@ class TemplateWidgetTranslateTool extends AbstractTool
                     $begun,
                     $translatedLayout['layout'],
                     [],
-                    is_array($saved) && LayoutSnapshotMath::restFingerprint($saved, 'content') === LayoutSnapshotMath::restFingerprint($targetWidget, 'content'),
+                    is_array($saved) && LayoutSnapshotMath::restFingerprint($saved, 'content', 'widget') === LayoutSnapshotMath::restFingerprint($targetWidget, 'content', 'widget'),
                 );
             }
         } catch (\Throwable $exception) {

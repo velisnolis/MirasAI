@@ -234,7 +234,7 @@ final class LayoutSnapshots
         }
 
         $rest = isset($captured['record'], $captured['layout_field'])
-            ? LayoutSnapshotMath::restFingerprint($captured['record'], $captured['layout_field'])
+            ? LayoutSnapshotMath::restFingerprint($captured['record'], $captured['layout_field'], $captured['kind'])
             : null;
         $etagBefore = $this->readEtag($storage, $targetId);
         $inserted = $this->store->insert(
@@ -280,7 +280,7 @@ final class LayoutSnapshots
         $before = $this->decodeLayout($begun['kind'], $begun['fields']);
         // Post meta held as an array is written as it is, types and all; every other layout goes through JSON.
         $exact = LayoutSnapshotMath::keepsTypes($begun['kind'], $begun['fields']);
-        $changeExpected = $before === null || LayoutSnapshotMath::canonical($before, $exact) !== LayoutSnapshotMath::canonical($intendedLayout, $exact);
+        $changeExpected = $before === null || LayoutSnapshotMath::layoutKey($before, $exact) !== LayoutSnapshotMath::layoutKey($intendedLayout, $exact);
         $after = $this->capture($begun['storage'], $begun['target_id'], $begun['post_storage']);
         $etag = $this->readEtag($begun['storage'], $begun['target_id']);
         $written = $recordWritten && $after !== null && $etag !== null;
@@ -293,7 +293,7 @@ final class LayoutSnapshots
             $now = $this->decodeLayout($after['kind'], $after['fields']);
 
             if (LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'], $begun['kind'])
-                || ($before !== null && $now !== null && LayoutSnapshotMath::canonical($before, $exact) === LayoutSnapshotMath::canonical($now, $exact))
+                || ($before !== null && $now !== null && LayoutSnapshotMath::layoutKey($before, $exact) === LayoutSnapshotMath::layoutKey($now, $exact))
             ) {
                 $written = false;
             }

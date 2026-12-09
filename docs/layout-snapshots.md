@@ -290,12 +290,17 @@ genera un `ADD COLUMN`.
   verificació d'una escriptura o d'una restauració) ordena les claus dels
   objectes sense convertir-los en llistes: `{"1":"B","0":"A"}` no és
   `["A","B"]`. Compara els valors tal com els desa el suport:
-  - un layout que es desa com a JSON (plantilles, widgets, meta de text,
-    comentari, article, mòdul) passa abans pel JSON dels escriptors, que és el
+  - els camps bruts que WordPress desa amb `serialize()` (la meta i el
+    `content` del widget, dins l'opció `widget_builderwidget`) es comparen pel
+    seu `serialize()`, que conserva tipus, ordre de claus i objectes: `1.0` i
+    `1`, `-0.0` i `0` o dues ordres de claus hi són diferents. L'empremta de la
+    resta d'un widget també es calcula amb `serialize()`;
+  - la resta (plantilles, text) passa abans pel JSON dels escriptors, que és el
     del Builder: `1.0` i `1`, o `-0.0` i `0`, hi donen el mateix text, perquè
     l'escriptor desa `1` i `-0` i en rellegir-los surten `1` i `0`;
-  - una meta de WordPress desada com a array es desa serialitzada amb els seus
-    tipus, i es compara exacta: `1.0` i `1` hi són diferents.
+  - en verificar una escriptura, el layout descodificat es compara amb
+    `serialize()` només si és una meta desada com a array (l'escriptor la desa
+    tal qual); si no, passa pel JSON dels escriptors.
   Els escriptors, el `preview_token` i els ETags de lectura no canvien.
 - `created_at`: sempre UTC, escrit i comparat des de PHP.
 - Les claus són ASCII binari: l'índex `target` fa 120 bytes i dues claus que

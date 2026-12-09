@@ -230,7 +230,7 @@ class TemplateSnapshotRestoreTool extends AbstractTool
         }
 
         if (isset($current['record'], $current['layout_field']) && is_string($row['rest_fingerprint'] ?? null)) {
-            $partial = !hash_equals($row['rest_fingerprint'], LayoutSnapshotMath::restFingerprint($current['record'], $current['layout_field']));
+            $partial = !hash_equals($row['rest_fingerprint'], LayoutSnapshotMath::restFingerprint($current['record'], $current['layout_field'], $kind));
             $preview['partial_restore'] = $partial;
 
             if ($partial) {

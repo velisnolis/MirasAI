@@ -60,6 +60,8 @@ namespace {
     $GLOBALS['test_meta_dropped'] = false;
     // update_post_meta() calls that throw, as a failing database layer could.
     $GLOBALS['test_meta_throw'] = false;
+    // update_option() calls that WordPress accepts but does not save, as a filter could.
+    $GLOBALS['test_option_dropped'] = false;
     $GLOBALS['test_transients'] = [];
 
     function get_transient(string $name): mixed
@@ -98,6 +100,10 @@ namespace {
     {
         if (($GLOBALS['test_options'][$name] ?? null) === $value) {
             return false;
+        }
+
+        if ($GLOBALS['test_option_dropped']) {
+            return true;
         }
 
         $GLOBALS['test_options'][$name] = $value;
@@ -294,10 +300,18 @@ namespace {
         LayoutSnapshotMath::canonical([1.0]) === LayoutSnapshotMath::canonical([1]),
         LayoutSnapshotMath::canonical([-0.0]) === LayoutSnapshotMath::canonical([0]),
     ], [true, true]);
-    check('exact canonical keeps them apart', [
-        LayoutSnapshotMath::canonical([1.0], true) === LayoutSnapshotMath::canonical([1], true),
-        LayoutSnapshotMath::canonical([-0.0], true) === LayoutSnapshotMath::canonical([0], true),
-    ], [false, false]);
+    check('a layout kept with its types keeps them apart, and its key order', [
+        LayoutSnapshotMath::layoutKey([1.0], true) === LayoutSnapshotMath::layoutKey([1], true),
+        LayoutSnapshotMath::layoutKey([-0.0], true) === LayoutSnapshotMath::layoutKey([0], true),
+        LayoutSnapshotMath::layoutKey(['a' => 1, 'b' => 2], true) === LayoutSnapshotMath::layoutKey(['b' => 2, 'a' => 1], true),
+        LayoutSnapshotMath::layoutKey([1.0], false) === LayoutSnapshotMath::layoutKey([1], false),
+    ], [false, false, false, true]);
+    check('raw fields of a serialized kind compare as serialized, others through JSON', [
+        LayoutSnapshotMath::sameFields(['content' => ['exists' => true, 'value' => -0.0]], ['content' => ['exists' => true, 'value' => 0]], 'widget'),
+        LayoutSnapshotMath::sameFields(['yootheme_page' => ['exists' => true, 'value' => ['a' => 1, 'b' => 2]]], ['yootheme_page' => ['exists' => true, 'value' => ['b' => 2, 'a' => 1]]], 'post_meta'),
+        LayoutSnapshotMath::sameFields(['yootheme_page' => ['value' => 'x', 'exists' => true]], ['yootheme_page' => ['exists' => true, 'value' => 'x']], 'post_meta'),
+        LayoutSnapshotMath::sameFields(['layout' => ['exists' => true, 'value' => ['a' => 1.0, 'b' => 2]]], ['layout' => ['exists' => true, 'value' => ['b' => 2, 'a' => 1]]], 'template'),
+    ], [false, false, true, true]);
     check('an object with list keys out of order is not the list', [
         LayoutSnapshotMath::canonical(['p' => [1 => 'B', 0 => 'A']]) === LayoutSnapshotMath::canonical(['p' => ['A', 'B']]),
         LayoutSnapshotMath::restoreEtag('template', ['layout' => ['exists' => true, 'value' => ['p' => [1 => 'B', 0 => 'A']]]])
@@ -497,6 +511,21 @@ namespace {
     $snapshots->writeFields('widget', 'builderwidget-2', 'widget', ['content' => ['exists' => true, 'value' => '{broken']]);
     check('a broken value is written back as it was', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], '{broken');
 
+    // The widget option is serialized: a content of -0.0 is not 0 there, and an empty object is not an empty list.
+    $zero = (new LayoutSnapshotStore())->insert('widget', 'builderwidget-2', 'widget', 't', null, null, ['fields' => ['content' => ['exists' => true, 'value' => -0.0]]]);
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = 0;
+    $zeroEtag = (string) snapshotsFor(['widget_id' => 'builderwidget-2'])[0]['restore_etag'];
+    check('putting a widget content of -0.0 back over 0 would change it', restore($zero['id'], $zeroEtag, true)['would_change'] ?? null, true);
+    $GLOBALS['test_option_dropped'] = true;
+    $kept = restore($zero['id'], $zeroEtag, false);
+    $GLOBALS['test_option_dropped'] = false;
+    check('so a restore the option did not take is not restored', [$kept['restored'] ?? null, $kept['code'] ?? null], [null, 'write_not_persisted']);
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2'] = ['title' => 'Footer', 'extra' => (object) [], 'content' => $widgetContent];
+    $write = updateText(['widget_id' => 'builderwidget-2'], $helper->resolveTarget(['widget_id' => 'builderwidget-2'])['etag'], 'Object field');
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['extra'] = [];
+    $dry = restore($write['snapshot_id'], (string) snapshotsFor(['widget_id' => 'builderwidget-2'])[0]['restore_etag'], true);
+    check('a widget field that turned from an empty object into an empty list is a partial restore', $dry['partial_restore'] ?? null, true);
+
     echo "\n=== targets and snapshots a restore must not trust ===\n";
 
     // update_post_meta() on a revision writes the parent post's meta.
@@ -555,6 +584,14 @@ namespace {
     $kept = restore($write['snapshot_id'], $intEtag, false);
     $GLOBALS['test_meta_dropped'] = false;
     check('so a restore the meta did not take is not restored', [$kept['restored'] ?? null, $kept['code'] ?? null], [null, 'write_not_persisted']);
+    $GLOBALS['test_meta'][21]['yootheme_page'] = ['children' => $arrayLayout['children'], 'type' => $arrayLayout['type'], 'version' => $arrayLayout['version']];
+    $orderEtag = (string) snapshotsFor(['post_id' => 21])[0]['restore_etag'];
+    check('the same meta array with its keys in another order has another restore_etag', $orderEtag !== $floatEtag, true);
+    check('and putting the snapshot order back would change it', restore($write['snapshot_id'], $orderEtag, true)['would_change'] ?? null, true);
+    $GLOBALS['test_meta_dropped'] = true;
+    $kept = restore($write['snapshot_id'], $orderEtag, false);
+    $GLOBALS['test_meta_dropped'] = false;
+    check('and a restore the meta did not take is not restored', $kept['code'] ?? null, 'write_not_persisted');
     $object = (new LayoutSnapshotStore())->insert('post', '21', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => ['o' => new stdClass()]]]]);
     check('a value JSON cannot keep exactly is refused, so the write is not made', $object['code'] ?? null, 'snapshot_failed');
 

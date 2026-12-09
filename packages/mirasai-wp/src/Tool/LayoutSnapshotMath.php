@@ -30,29 +30,33 @@ final class LayoutSnapshotMath
     public const OUTCOME_UNCERTAIN = 'uncertain';
 
     /**
+     * Kinds whose raw fields WordPress keeps with serialize(): post meta and the widget option. Their values compare
+     * by serialize(), which keeps types, key order and objects as the storage does; through JSON, 1.0 and 1, -0.0
+     * and 0, or two key orders would look the same where the stored value is not.
+     */
+    private const SERIALIZED_KINDS = ['post_meta', 'widget'];
+
+    /**
      * JSON with the keys of every object sorted, so the same value always gives the same text; an object stays an
-     * object after sorting, so it never matches a list. By default the value is first taken through JSON as every
-     * layout writer of both hosts (and YOOtheme's own) stores it, so 1.0 and 1, or -0.0 and 0, give the same text:
-     * comparing them apart would call a faithful JSON write a failure. $exact keeps every type, for a value its
-     * storage keeps as PHP types (see keepsTypes()). The snapshot payload itself always keeps the exact value.
+     * object after sorting, so it never matches a list. The value is first taken through JSON as every layout writer
+     * of both hosts (and YOOtheme's own) stores it, so 1.0 and 1, or -0.0 and 0, give the same text: comparing them
+     * apart would call a faithful JSON write a failure. For a value stored with serialize(), see SERIALIZED_KINDS.
+     * The snapshot payload itself always keeps the exact value.
      *
      * @param mixed $value
      */
-    public static function canonical($value, bool $exact = false): string
+    public static function canonical($value): string
     {
-        if (!$exact) {
-            $stored = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $value = is_string($stored) ? json_decode($stored, true) : $value;
-        }
-
+        $stored = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $value = is_string($stored) ? json_decode($stored, true) : $value;
         $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
         return is_string($encoded) ? $encoded : '';
     }
 
     /**
-     * Whether a snapshot's raw fields are stored with their PHP types: WordPress post meta held as an array is
-     * serialized, so 1.0 stays a float there. Every other field is text or a JSON layout.
+     * Whether the decoded layout itself is stored with its PHP types: WordPress post meta held as an array is
+     * written as it is and serialized. Every other layout is JSON text.
      *
      * @param array<string, array{exists: bool, value: mixed}> $fields
      */
@@ -72,13 +76,23 @@ final class LayoutSnapshotMath
     }
 
     /**
+     * A decoded layout as its storage keeps it, for comparing two of them (see keepsTypes()).
+     *
+     * @param array<string, mixed> $layout
+     */
+    public static function layoutKey(array $layout, bool $keepsTypes): string
+    {
+        return $keepsTypes ? serialize($layout) : self::canonical($layout);
+    }
+
+    /**
      * The if_match of template/snapshot-restore: the raw fields the restore would overwrite, as they are now.
      *
      * @param array<string, array{exists: bool, value: mixed}> $fields
      */
     public static function restoreEtag(string $kind, array $fields): string
     {
-        return hash('sha256', self::canonical([$kind, $fields], self::keepsTypes($kind, $fields)));
+        return hash('sha256', self::canonical([$kind, self::comparable($kind, $fields)]));
     }
 
     /**
@@ -86,11 +100,11 @@ final class LayoutSnapshotMath
      *
      * @param array<string, mixed> $record
      */
-    public static function restFingerprint(array $record, string $layoutField): string
+    public static function restFingerprint(array $record, string $layoutField, string $kind = ''): string
     {
         unset($record[$layoutField]);
 
-        return hash('sha256', self::canonical($record));
+        return hash('sha256', in_array($kind, self::SERIALIZED_KINDS, true) ? serialize($record) : self::canonical($record));
     }
 
     /**
@@ -99,9 +113,28 @@ final class LayoutSnapshotMath
      */
     public static function sameFields(array $a, array $b, string $kind = ''): bool
     {
-        $exact = self::keepsTypes($kind, $a) || self::keepsTypes($kind, $b);
+        return self::canonical(self::comparable($kind, $a)) === self::canonical(self::comparable($kind, $b));
+    }
 
-        return self::canonical($a, $exact) === self::canonical($b, $exact);
+    /**
+     * Raw fields with each value of a serialized kind replaced by its serialize() text; the wrapper still sorts.
+     *
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>
+     */
+    private static function comparable(string $kind, array $fields): array
+    {
+        if (!in_array($kind, self::SERIALIZED_KINDS, true)) {
+            return $fields;
+        }
+
+        foreach ($fields as $name => $field) {
+            if (is_array($field) && array_key_exists('value', $field)) {
+                $fields[$name]['value'] = serialize($field['value']);
+            }
+        }
+
+        return $fields;
     }
 
     /**
