@@ -51,16 +51,12 @@ $toolDirectories = [
     'Mirasai\\Plugin\\Mirasai\\Example\\Tool\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_example/src/Tool',
 ];
 
-// The example plugin is a template for new providers and has no write tool.
-const NO_GUARDED_TOOLS = ['Mirasai\\Plugin\\Mirasai\\Example\\Tool\\'];
+// The example plugin is a template for new providers and has no write tool. ReReplacer's write tools are all
+// dangerous_exec, behind elevation on production; its schemas are still read here for the elevation checks below.
+const NO_GUARDED_TOOLS = ['Mirasai\\Plugin\\Mirasai\\Rereplacer\\Tool\\', 'Mirasai\\Plugin\\Mirasai\\Example\\Tool\\'];
 
-// Unreachable since 0.7.0. Reaching them needs a fix first: attach-condition and update-item-simple rebuild params
-// from defaults and drop settings such as a replacement limit. (create-item-simple and publish-item are
-// dangerous_exec instead, behind elevation on production.)
-const KNOWN_BLOCKED = [
-    'rereplacer/attach-condition',
-    'rereplacer/update-item-simple',
-];
+// None at the moment. The four ReReplacer write tools, unreachable from 0.7.0, are dangerous_exec instead (below).
+const KNOWN_BLOCKED = [];
 
 $passed = 0;
 $failed = 0;
@@ -159,7 +155,8 @@ check('every guarded_write tool declares confirm_guarded_write, except the ones 
 preg_match('/TOOL_SCOPES = \[(.*?)\n    \];/s', (string) file_get_contents($packages . '/mirasai-joomla/packages/com_mirasai/admin/src/View/Elevation/HtmlView.php'), $scopesBlock);
 preg_match_all("/^        '([a-z0-9\/-]+)' => \[/m", $scopesBlock[1] ?? '', $scopeNames);
 sort($joomlaDangerous);
-check('the two ReReplacer tools that apply directly are dangerous_exec', array_values(array_intersect(['rereplacer/create-item-simple', 'rereplacer/publish-item'], $joomlaDangerous)), ['rereplacer/create-item-simple', 'rereplacer/publish-item']);
+$rereplacerWrites = ['rereplacer/attach-condition', 'rereplacer/create-item-simple', 'rereplacer/publish-item', 'rereplacer/update-item-simple'];
+check('the four ReReplacer write tools are dangerous_exec', array_values(array_intersect($rereplacerWrites, $joomlaDangerous)), $rereplacerWrites);
 check('every Joomla dangerous_exec tool can be granted in the Elevation view', array_values(array_diff($joomlaDangerous, $scopeNames[1])), []);
 
 echo "\n{$passed} passed, {$failed} failed\n";

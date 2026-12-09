@@ -43,11 +43,14 @@ $durationText = match ($duration) {
 // Determine which risk bullets apply
 $hasFileTools = !empty(array_intersect($scopes, ['file/write', 'file/edit', 'file/delete']));
 $hasExecTool = in_array('sandbox/execute-php', $scopes, true);
-$hasRereplacerTools = !empty(array_intersect($scopes, ['rereplacer/create-item-simple', 'rereplacer/publish-item']));
-// Only publish-item can publish a regex or PHP rule made in the admin.
-$rereplacerRiskKey = in_array('rereplacer/publish-item', $scopes, true)
-    ? 'COM_MIRASAI_ELEVATION_RISK_RR_DESC'
-    : 'COM_MIRASAI_ELEVATION_RISK_RR_CREATE_DESC';
+// One sentence per selected ReReplacer tool: only publish-item and attach-condition reach regex or PHP rules.
+$rereplacerRisks = array_values(array_intersect_key([
+    'rereplacer/create-item-simple' => 'COM_MIRASAI_ELEVATION_RISK_RR_CREATE_DESC',
+    'rereplacer/update-item-simple' => 'COM_MIRASAI_ELEVATION_RISK_RR_UPDATE_DESC',
+    'rereplacer/publish-item' => 'COM_MIRASAI_ELEVATION_RISK_RR_DESC',
+    'rereplacer/attach-condition' => 'COM_MIRASAI_ELEVATION_RISK_RR_ATTACH_DESC',
+], array_flip($scopes)));
+$hasRereplacerTools = $rereplacerRisks !== [];
 ?>
 
 <style>
@@ -101,7 +104,7 @@ $rereplacerRiskKey = in_array('rereplacer/publish-item', $scopes, true)
             <?php endif; ?>
             <?php if ($hasRereplacerTools): ?>
                 <li>
-                    <strong><?php echo Text::_('COM_MIRASAI_ELEVATION_RISK_RR_TITLE'); ?></strong> — <?php echo Text::_($rereplacerRiskKey); ?>
+                    <strong><?php echo Text::_('COM_MIRASAI_ELEVATION_RISK_RR_TITLE'); ?></strong> — <?php echo implode('. ', array_map(static fn (string $key): string => Text::_($key), $rereplacerRisks)); ?>
                 </li>
             <?php endif; ?>
             <li>

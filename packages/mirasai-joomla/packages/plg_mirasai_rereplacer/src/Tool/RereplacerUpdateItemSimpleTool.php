@@ -13,7 +13,7 @@ class RereplacerUpdateItemSimpleTool extends AbstractRereplacerTool
 
     public function getDescription(): string
     {
-        return 'Update an existing ReReplacer item if it still belongs to the Phase 1 simple subset. This tool refuses to edit items that already use advanced features such as regex, PHP, XML, head scope, or other elevated behaviors.';
+        return 'Update an existing ReReplacer item if it still belongs to the Phase 1 simple subset. This tool refuses to edit items that already use advanced features such as regex, PHP, XML, head scope, or other elevated behaviors. Only the fields you pass change; the item\'s other settings (replacement limit, title or feed scope, tag selection...) are kept. The change applies at once, with no dry run, and can publish the item. On production it needs elevation (Components → MirasAI → Elevation).';
     }
 
     public function getInputSchema(): array
@@ -77,7 +77,7 @@ class RereplacerUpdateItemSimpleTool extends AbstractRereplacerTool
     public function getPermissions(): array
     {
         return [
-            'risk_level' => self::RISK_GUARDED_WRITE,
+            'risk_level' => self::RISK_DANGEROUS_EXEC,
             'idempotent' => false,
         ];
     }

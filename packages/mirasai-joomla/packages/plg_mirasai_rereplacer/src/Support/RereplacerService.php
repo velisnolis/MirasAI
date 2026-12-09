@@ -263,7 +263,7 @@ class RereplacerService
 
         $data = $validated['data'];
         $finalCondition = $conditionWasProvided ? $condition : $this->conditionSummaryFromParams($params);
-        $mergedParams = $this->buildSimpleParams($data, $finalCondition);
+        $mergedParams = $this->mergeSimpleParams($params, $data, $finalCondition);
 
         $item = (object) [
             'id' => $id,
@@ -342,7 +342,11 @@ class RereplacerService
             return ['error' => "ReReplacer item {$itemId} not found."];
         }
 
-        $params = $this->buildSimpleParams($this->simpleDataFromRow($row), $condition);
+        $params = $this->mergeSimpleParams(
+            $this->decodeParams((string) $row['params']),
+            $this->simpleDataFromRow($row),
+            $condition,
+        );
         $item = (object) [
             'id' => $itemId,
             'params' => json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
@@ -612,15 +616,43 @@ class RereplacerService
             'enable_tags' => '1',
             'limit_tagselect' => '0',
             'tagselect' => '*[title,alt]_meta[content]',
-            'has_conditions' => $condition !== null ? '1' : '0',
-            'condition_id' => $condition !== null ? (string) $condition['id'] : '',
-            'condition_alias' => $condition !== null ? (string) $condition['alias'] : '',
-            'condition_name' => $condition !== null ? (string) $condition['name'] : '',
             'other_doreplace' => '0',
             'other_replace' => '',
         ];
 
-        return $base;
+        return array_merge($base, $this->conditionParams($condition));
+    }
+
+    /**
+     * The params of an existing item after a simple edit. Only the keys the simple tools own change: the three
+     * flags and the linked condition. Every other setting the item has (a replacement limit, title or feed scope,
+     * tag selection...) is kept, and the simple defaults only fill keys the item does not have yet.
+     *
+     * @param array<string, mixed> $existing
+     * @return array<string, mixed>
+     */
+    public function mergeSimpleParams(array $existing, array $data, ?array $condition): array
+    {
+        $owned = [
+            'word_search' => !empty($data['word_search']) ? '1' : '0',
+            'casesensitive' => !empty($data['casesensitive']) ? '1' : '0',
+            'strip_p_tags' => !empty($data['strip_p_tags']) ? '1' : '0',
+        ];
+
+        return array_merge($this->buildSimpleParams($data, $condition), $existing, $owned, $this->conditionParams($condition));
+    }
+
+    /**
+     * @return array{has_conditions: string, condition_id: string, condition_alias: string, condition_name: string}
+     */
+    private function conditionParams(?array $condition): array
+    {
+        return [
+            'has_conditions' => $condition !== null ? '1' : '0',
+            'condition_id' => $condition !== null ? (string) $condition['id'] : '',
+            'condition_alias' => $condition !== null ? (string) $condition['alias'] : '',
+            'condition_name' => $condition !== null ? (string) $condition['name'] : '',
+        ];
     }
 
     /**
