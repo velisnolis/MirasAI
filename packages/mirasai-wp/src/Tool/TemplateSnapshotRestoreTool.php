@@ -143,6 +143,14 @@ class TemplateSnapshotRestoreTool extends AbstractTool
             return $begun;
         }
 
+        // The preview read the history after the check above. Check again against the state begin() captured,
+        // which is the one the write replaces.
+        $stale = $this->staleAfterBegin($snapshots, $begun, $ifMatch);
+
+        if ($stale !== null) {
+            return $stale;
+        }
+
         try {
             $cache = $snapshots->writeFields($storage, $targetId, $kind, $fields);
             $check = $snapshots->finishRestore($begun, $fields);
@@ -176,6 +184,28 @@ class TemplateSnapshotRestoreTool extends AbstractTool
             'new_etag' => $check['etag_after'],
             'snapshot_id' => $begun['snapshot_id'],
             'cache' => $cache,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $begun from begin()
+     * @return array<string, mixed>|null the stale_etag error, after abandoning the snapshot, or null
+     */
+    private function staleAfterBegin(LayoutSnapshots $snapshots, array $begun, string $ifMatch): ?array
+    {
+        $etag = LayoutSnapshotMath::restoreEtag((string) $begun['kind'], $begun['fields']);
+
+        if (hash_equals($etag, $ifMatch)) {
+            return null;
+        }
+
+        $snapshots->abandon($begun);
+
+        return [
+            'error' => 'The target changed while the restore was being prepared. Nothing was written. Review the new preview and retry with expected_etag.',
+            'code' => 'stale_etag',
+            'expected_etag' => $etag,
+            'provided_etag' => $ifMatch,
         ];
     }
 

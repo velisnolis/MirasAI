@@ -35,6 +35,9 @@ final class SnapshotFakeWpdb
 
     public int $maxAllowedPacket = 67108864;
 
+    /** Runs once, before the next get_results(): an edit made by another request during that read. */
+    public ?\Closure $beforeResults = null;
+
     /** @var array<int, array<string, string|null>> */
     public array $rows = [];
 
@@ -104,6 +107,12 @@ final class SnapshotFakeWpdb
     /** @return list<array<string, mixed>> */
     public function get_results(string|SnapshotFakeSql $query, string $output = ARRAY_A): array
     {
+        if ($this->beforeResults !== null) {
+            $edit = $this->beforeResults;
+            $this->beforeResults = null;
+            $edit();
+        }
+
         [$sql, $args] = $this->unpack($query);
 
         return $this->select($sql, $args);

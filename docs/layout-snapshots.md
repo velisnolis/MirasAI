@@ -111,7 +111,11 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
   portar aquest valor. Així el guard cobreix tot el que es trepitjarà (també
   l'`introtext` d'un article o el text pla d'una entrada) i funciona encara que
   el destí hagi perdut el layout, cas en què l'ETag de lectura no existeix. Les
-  altres eines conserven els seus ETags.
+  altres eines conserven els seus ETags. La confirmació el comprova dues
+  vegades: abans de preparar la previsualització i, de nou, sobre els camps que
+  captura la còpia d'abans d'escriure, perquè una edició feta mentre es llegeix
+  l'historial no quedi trepitjada. Si aquesta segona comprovació falla, torna
+  `stale_etag` sense escriure, i la còpia ja desada queda `uncertain`.
 - **La previsualització diu:**
   - el destí, si encara existeix i si encara té layout;
   - `later_snapshots`: les còpies posteriors del mateix destí, amb l'eina;

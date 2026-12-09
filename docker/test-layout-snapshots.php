@@ -448,6 +448,16 @@ namespace {
     check('the Builder change is not in the history', $dry['current_state_in_history'] ?? null, false);
     check('both warnings are given', count($dry['warnings'] ?? []), 2);
 
+    $etag = (string) snapshotsFor(['key' => 'tpl1'])[0]['restore_etag'];
+    $db->beforeResults = static function (): void {
+        $state = json_decode($GLOBALS['test_options']['yootheme'], true);
+        $state['templates']['tpl1']['layout'] = page('Concurrent');
+        $GLOBALS['test_options']['yootheme'] = json_encode($state);
+    };
+    $raced = restore(1, $etag, false);
+    check('an edit made while the restore reads its history is stale_etag', [$raced['code'] ?? null, isset($raced['expected_etag'])], ['stale_etag', true]);
+    check('and the edit is not overwritten', $helper->resolveTarget(['key' => 'tpl1'])['layout'] ?? null, page('Concurrent'));
+
     $db->age(1, 31 * 86400);
     check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');
     check('an unknown snapshot is refused', restore(999, 'x', true)['code'] ?? null, 'snapshot_not_found');
