@@ -62,6 +62,8 @@ namespace {
     $GLOBALS['test_meta_throw'] = false;
     // update_option() calls that WordPress accepts but does not save, as a filter could.
     $GLOBALS['test_option_dropped'] = false;
+    // An array turns on a per-request option cache, as WordPress keeps one: null reads $GLOBALS['test_options'] each time.
+    $GLOBALS['test_option_cache'] = null;
     $GLOBALS['test_transients'] = [];
 
     function get_transient(string $name): mixed
@@ -93,7 +95,17 @@ namespace {
 
     function get_option(string $name, mixed $default = false): mixed
     {
-        return array_key_exists($name, $GLOBALS['test_options']) ? $GLOBALS['test_options'][$name] : $default;
+        if (is_array($GLOBALS['test_option_cache']) && array_key_exists($name, $GLOBALS['test_option_cache'])) {
+            return $GLOBALS['test_option_cache'][$name];
+        }
+
+        $value = array_key_exists($name, $GLOBALS['test_options']) ? $GLOBALS['test_options'][$name] : $default;
+
+        if (is_array($GLOBALS['test_option_cache'])) {
+            $GLOBALS['test_option_cache'][$name] = $value;
+        }
+
+        return $value;
     }
 
     function update_option(string $name, mixed $value, mixed $autoload = null): bool
@@ -107,6 +119,10 @@ namespace {
         }
 
         $GLOBALS['test_options'][$name] = $value;
+
+        if (is_array($GLOBALS['test_option_cache'])) {
+            $GLOBALS['test_option_cache'][$name] = $value;
+        }
 
         return true;
     }
@@ -191,6 +207,14 @@ namespace {
 
     function wp_cache_delete(string $key, string $group = ''): bool
     {
+        if ($group === 'options' && is_array($GLOBALS['test_option_cache'])) {
+            if ($key === 'alloptions') {
+                $GLOBALS['test_option_cache'] = [];
+            } else {
+                unset($GLOBALS['test_option_cache'][$key]);
+            }
+        }
+
         return true;
     }
 
@@ -448,20 +472,49 @@ namespace {
     check('the Builder change is not in the history', $dry['current_state_in_history'] ?? null, false);
     check('both warnings are given', count($dry['warnings'] ?? []), 2);
 
+    // Another request saves the template while the restore reads its history; this request has the option cached.
     $etag = (string) snapshotsFor(['key' => 'tpl1'])[0]['restore_etag'];
+    $rows = count($db->rows);
+    $GLOBALS['test_option_cache'] = [];
     $db->beforeResults = static function (): void {
         $state = json_decode($GLOBALS['test_options']['yootheme'], true);
         $state['templates']['tpl1']['layout'] = page('Concurrent');
         $GLOBALS['test_options']['yootheme'] = json_encode($state);
     };
     $raced = restore(1, $etag, false);
-    check('an edit made while the restore reads its history is stale_etag', [$raced['code'] ?? null, isset($raced['expected_etag'])], ['stale_etag', true]);
+    $GLOBALS['test_option_cache'] = null;
+    check('an edit made while the restore reads its history is stale_etag, past the option cache', [$raced['code'] ?? null, isset($raced['expected_etag'])], ['stale_etag', true]);
     check('and the edit is not overwritten', $helper->resolveTarget(['key' => 'tpl1'])['layout'] ?? null, page('Concurrent'));
+    check('and no snapshot row is added', count($db->rows), $rows);
 
     $db->age(1, 31 * 86400);
     check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');
     check('an unknown snapshot is refused', restore(999, 'x', true)['code'] ?? null, 'snapshot_not_found');
     check('the confirm needs confirm_guarded_write', (new TemplateSnapshotRestoreTool())->handle(['snapshot_id' => 2, 'if_match' => 'x'])['code'] ?? null, 'guarded_write_confirmation_required');
+
+    echo "\n=== a stale restore keeps the snapshot it restores ===\n";
+
+    $db = freshTable();
+    $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => [
+        'tpl9' => ['name' => 'Full', 'type' => 'single-post', 'layout' => page('v0')],
+    ]]);
+
+    for ($i = 1; $i <= LayoutSnapshotMath::MAX_PER_TARGET; $i++) {
+        updateText(['key' => 'tpl9'], (string) $helper->resolveTarget(['key' => 'tpl9'])['etag'], "v{$i}");
+    }
+
+    $etags = array_column(snapshotsFor(['key' => 'tpl9', 'limit' => 100]), 'restore_etag', 'snapshot_id');
+    $oldest = min(array_keys($etags));
+    $db->beforeResults = static function (): void {
+        $state = json_decode($GLOBALS['test_options']['yootheme'], true);
+        $state['templates']['tpl9']['layout'] = page('Concurrent');
+        $GLOBALS['test_options']['yootheme'] = json_encode($state);
+    };
+    $raced = restore($oldest, (string) $etags[$oldest], false);
+    check('with 20 snapshots, restoring the oldest during an edit is stale_etag', [count($etags), $raced['code'] ?? null], [20, 'stale_etag']);
+    $retry = restore($oldest, (string) ($raced['expected_etag'] ?? ''), false);
+    check('and the retry with expected_etag still finds that snapshot and restores it', [$retry['code'] ?? null, $retry['restored'] ?? null], [null, true]);
+    check('the layout is the oldest one', $helper->resolveTarget(['key' => 'tpl9'])['layout'] ?? null, page('v0'));
 
     echo "\n=== post meta: byte for byte ===\n";
 

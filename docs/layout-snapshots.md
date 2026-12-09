@@ -112,10 +112,13 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
   l'`introtext` d'un article o el text pla d'una entrada) i funciona encara que
   el destí hagi perdut el layout, cas en què l'ETag de lectura no existeix. Les
   altres eines conserven els seus ETags. La confirmació el comprova dues
-  vegades: abans de preparar la previsualització i, de nou, sobre els camps que
-  captura la còpia d'abans d'escriure, perquè una edició feta mentre es llegeix
-  l'historial no quedi trepitjada. Si aquesta segona comprovació falla, torna
-  `stale_etag` sense escriure, i la còpia ja desada queda `uncertain`.
+  vegades: abans de preparar la previsualització i, de nou, dins de `begin()`,
+  sobre els camps que captura la còpia d'abans d'escriure, perquè una edició
+  feta mentre es llegeix l'historial no quedi trepitjada. A WordPress, aquesta
+  segona lectura descarta abans la memòria cau de la petició (l'opció, o el
+  `post` i les metes de l'entrada), que podria tenir encara el valor d'abans de
+  l'edició. Si falla, torna `stale_etag` sense escriure i sense afegir cap fila,
+  de manera que la retenció no pot purgar la còpia que es volia restaurar.
 - **La previsualització diu:**
   - el destí, si encara existeix i si encara té layout;
   - `later_snapshots`: les còpies posteriors del mateix destí, amb l'eina;

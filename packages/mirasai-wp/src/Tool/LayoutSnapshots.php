@@ -212,18 +212,47 @@ final class LayoutSnapshots
      * @param array<string, mixed> $extra more payload, e.g. the source of a template translation
      * @return array<string, mixed> the begun snapshot to pass to finishWrite(), or an error
      */
-    public function begin(string $storage, string $targetId, string $tool, ?string $postStorage = null, array $extra = []): array
-    {
+    /**
+     * $expectedRestoreEtag (restores only): the restore_etag the target must still have. It is compared with the
+     * fields captured here, the ones the write replaces, before a snapshot row is added: a mismatch is stale_etag
+     * and leaves no row, so retention cannot purge the snapshot being restored.
+     */
+    public function begin(
+        string $storage,
+        string $targetId,
+        string $tool,
+        ?string $postStorage = null,
+        array $extra = [],
+        ?string $expectedRestoreEtag = null,
+    ): array {
         $refused = $this->refusal($storage, $targetId);
 
         if ($refused !== null) {
             return $refused;
         }
 
+        if ($expectedRestoreEtag !== null) {
+            // Another request may have saved the target since this one read it: read it past this request's cache.
+            $this->forgetCached($storage, $targetId);
+        }
+
         $captured = $this->capture($storage, $targetId, $postStorage);
 
         if ($captured === null) {
             return ['error' => "The {$storage} {$targetId} to snapshot was not found.", 'code' => 'target_not_found'];
+        }
+
+        if ($expectedRestoreEtag !== null) {
+            $etag = LayoutSnapshotMath::restoreEtag($captured['kind'], $captured['fields']);
+
+            if (!hash_equals($etag, $expectedRestoreEtag)) {
+                return [
+                    'error' => 'The target changed while the restore was being prepared. Nothing was written. Review the new preview and retry with expected_etag.',
+                    'code' => 'stale_etag',
+                    'expected_etag' => $etag,
+                    'provided_etag' => $expectedRestoreEtag,
+                ];
+            }
         }
 
         if (!self::validFields($storage, $captured['kind'], $captured['fields'])) {
@@ -414,6 +443,19 @@ final class LayoutSnapshots
      *
      * @param array<string, mixed> $begun from begin()
      */
+    private function forgetCached(string $storage, string $targetId): void
+    {
+        if ($storage === 'post') {
+            wp_cache_delete($targetId, 'posts');
+            wp_cache_delete($targetId, 'post_meta');
+
+            return;
+        }
+
+        wp_cache_delete($storage === 'template' ? 'yootheme' : 'widget_builderwidget', 'options');
+        wp_cache_delete('alloptions', 'options');
+    }
+
     public function abandon(array $begun): void
     {
         try {

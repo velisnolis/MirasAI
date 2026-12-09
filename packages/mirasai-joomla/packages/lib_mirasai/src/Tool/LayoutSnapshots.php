@@ -168,12 +168,30 @@ final class LayoutSnapshots
      * @param array<string, mixed> $extra more payload, e.g. the source of a template translation
      * @return array<string, mixed> the begun snapshot to pass to finishWrite(), or an error
      */
-    public function begin(string $storage, string $targetId, string $tool, array $extra = []): array
+    /**
+     * $expectedRestoreEtag (restores only): the restore_etag the target must still have. It is compared with the
+     * fields captured here, the ones the write replaces, before a snapshot row is added: a mismatch is stale_etag
+     * and leaves no row, so retention cannot purge the snapshot being restored.
+     */
+    public function begin(string $storage, string $targetId, string $tool, array $extra = [], ?string $expectedRestoreEtag = null): array
     {
         $captured = $this->capture($storage, $targetId);
 
         if ($captured === null) {
             return ['error' => "The {$storage} {$targetId} to snapshot was not found.", 'code' => 'target_not_found'];
+        }
+
+        if ($expectedRestoreEtag !== null) {
+            $etag = LayoutSnapshotMath::restoreEtag($captured['kind'], $captured['fields']);
+
+            if (!hash_equals($etag, $expectedRestoreEtag)) {
+                return [
+                    'error' => 'The target changed while the restore was being prepared. Nothing was written. Review the new preview and retry with expected_etag.',
+                    'code' => 'stale_etag',
+                    'expected_etag' => $etag,
+                    'provided_etag' => $expectedRestoreEtag,
+                ];
+            }
         }
 
         $rest = isset($captured['record'], $captured['layout_field'])
