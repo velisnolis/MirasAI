@@ -36,6 +36,8 @@ use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateLayoutInitTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateDuplicateTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateMoveTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateSetStatusTool;
+use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateSnapshotListTool;
+use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateSnapshotRestoreTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateAuditTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateRenderCheckTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateTranslateTool;
@@ -111,6 +113,8 @@ class YooThemeToolProvider implements ToolProviderInterface
             'template/element-batch',
             'template/read',
             'template/translate',
+            'template/snapshot-list',
+            'template/snapshot-restore',
             'template/create',
             'template/layout-init',
             'template/set-status',
@@ -149,6 +153,8 @@ class YooThemeToolProvider implements ToolProviderInterface
             'template/element-batch'        => new TemplateElementBatchTool(),
             'template/read'                 => new TemplateReadTool(),
             'template/translate'            => new TemplateTranslateTool(),
+            'template/snapshot-list'        => new TemplateSnapshotListTool(),
+            'template/snapshot-restore'     => new TemplateSnapshotRestoreTool(),
             'template/create'               => new TemplateCreateTool(),
             'template/layout-init'          => new TemplateLayoutInitTool(),
             'template/set-status'           => new TemplateSetStatusTool(),

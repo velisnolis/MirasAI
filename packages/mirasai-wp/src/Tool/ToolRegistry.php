@@ -65,6 +65,8 @@ class ToolRegistry
         $registry->register(new TemplateMoveTool());
         $registry->register(new TemplateDuplicateTool());
         $registry->register(new TemplateWidgetTranslateTool());
+        $registry->register(new TemplateSnapshotListTool());
+        $registry->register(new TemplateSnapshotRestoreTool());
         $registry->register(new TemplateStyleReadTool());
         $registry->register(new TemplateStyleSourcesTool());
         $registry->register(new TemplateStyleCreateTool());

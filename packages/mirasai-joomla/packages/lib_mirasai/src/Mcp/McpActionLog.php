@@ -33,6 +33,16 @@ final class McpActionLog
         self::$user = $user;
     }
 
+    /** The user this request acts for: the token's Super User, else the application identity, else 0. */
+    public static function userId(): int
+    {
+        try {
+            return (int) ((self::$user ?? Factory::getApplication()->getIdentity())->id ?? 0);
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
     /**
      * @param array{tool: string, risk_level: string, target: string, client: string, old_etag: string, new_etag: string} $record
      */

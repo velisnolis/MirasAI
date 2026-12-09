@@ -1,0 +1,461 @@
+<?php
+/**
+ * Layout snapshots: the pure rules in LayoutSnapshotMath, retention in the store, and on WordPress the whole
+ * round trip of an element write, template/snapshot-list and template/snapshot-restore over stubbed options,
+ * posts and post meta. The snapshot table is the in-memory fake in fixtures/snapshot-wpdb.php.
+ * See docs/layout-snapshots.md.
+ *
+ * Run from the repo root:
+ *   php docker/test-layout-snapshots.php
+ */
+
+declare(strict_types=1);
+
+namespace YOOtheme {
+    // Stands in for the Builder's `content` context: one line per text element.
+    final class Builder
+    {
+        public function withParams(array $params): self
+        {
+            return $this;
+        }
+
+        public function render(string $json): ?string
+        {
+            $html = '';
+            $walk = static function (array $node) use (&$walk, &$html): void {
+                if (($node['type'] ?? '') === 'text') {
+                    $html .= '<div>' . ($node['props']['content'] ?? '') . "</div>\n";
+                }
+
+                foreach ($node['children'] ?? [] as $child) {
+                    $walk($child);
+                }
+            };
+            $walk(json_decode($json, true));
+
+            return $html;
+        }
+    }
+
+    function app(string $class): object
+    {
+        return new $class();
+    }
+}
+
+namespace {
+    use Mirasai\WordPress\Tool\LayoutSnapshotMath;
+    use Mirasai\WordPress\Tool\LayoutSnapshots;
+    use Mirasai\WordPress\Tool\LayoutSnapshotStore;
+    use Mirasai\WordPress\Tool\TemplateElementUpdatePropsTool;
+    use Mirasai\WordPress\Tool\TemplateSnapshotListTool;
+    use Mirasai\WordPress\Tool\TemplateSnapshotRestoreTool;
+    use Mirasai\WordPress\Tool\YoothemeWpHelper;
+
+    $GLOBALS['test_options'] = [];
+    $GLOBALS['test_posts'] = [];
+    $GLOBALS['test_meta'] = [];
+    // update_post_meta() calls that WordPress accepts but does not save, as a filter could.
+    $GLOBALS['test_meta_dropped'] = false;
+
+    function get_option(string $name, mixed $default = false): mixed
+    {
+        return array_key_exists($name, $GLOBALS['test_options']) ? $GLOBALS['test_options'][$name] : $default;
+    }
+
+    function update_option(string $name, mixed $value, mixed $autoload = null): bool
+    {
+        if (($GLOBALS['test_options'][$name] ?? null) === $value) {
+            return false;
+        }
+
+        $GLOBALS['test_options'][$name] = $value;
+
+        return true;
+    }
+
+    function get_post(int $postId): ?object
+    {
+        return $GLOBALS['test_posts'][$postId] ?? null;
+    }
+
+    function get_the_title(int $postId): string
+    {
+        return (string) ($GLOBALS['test_posts'][$postId]->post_title ?? '');
+    }
+
+    function metadata_exists(string $type, int $postId, string $key): bool
+    {
+        return array_key_exists($key, $GLOBALS['test_meta'][$postId] ?? []);
+    }
+
+    function get_post_meta(int $postId, string $key, bool $single = false): mixed
+    {
+        $value = $GLOBALS['test_meta'][$postId][$key] ?? null;
+
+        return $single ? ($value ?? '') : ($value === null ? [] : [$value]);
+    }
+
+    function update_post_meta(int $postId, string $key, mixed $value): bool
+    {
+        if ($GLOBALS['test_meta_dropped']) {
+            return true;
+        }
+
+        // WordPress expects slashed input and removes one escaping layer.
+        $GLOBALS['test_meta'][$postId][$key] = stripslashes_deep($value);
+
+        return true;
+    }
+
+    function delete_post_meta(int $postId, string $key): bool
+    {
+        unset($GLOBALS['test_meta'][$postId][$key]);
+
+        return true;
+    }
+
+    function stripslashes_deep(mixed $value): mixed
+    {
+        return is_array($value) ? array_map('stripslashes_deep', $value) : (is_string($value) ? stripslashes($value) : $value);
+    }
+
+    function wp_update_post(array $postarr, bool $wpError = false): int
+    {
+        $postId = (int) ($postarr['ID'] ?? 0);
+        $GLOBALS['test_posts'][$postId]->post_content = stripslashes((string) $postarr['post_content']);
+
+        return $postId;
+    }
+
+    function wp_slash(mixed $value): mixed
+    {
+        return is_array($value) ? array_map('wp_slash', $value) : (is_string($value) ? addslashes($value) : $value);
+    }
+
+    function wp_json_encode(mixed $value, int $flags = 0): string|false
+    {
+        return json_encode($value, $flags);
+    }
+
+    function wp_strip_all_tags(string $text): string
+    {
+        return strip_tags($text);
+    }
+
+    function is_wp_error(mixed $value): bool
+    {
+        return false;
+    }
+
+    function wp_cache_delete(string $key, string $group = ''): bool
+    {
+        return true;
+    }
+
+    function wp_cache_flush(): bool
+    {
+        return true;
+    }
+
+    function get_current_user_id(): int
+    {
+        return 3;
+    }
+
+    $root = dirname(__DIR__);
+    $wp = $root . '/packages/mirasai-wp/src/Tool';
+
+    foreach ([
+        'ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator',
+        'YoothemePropsValidator', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait',
+        'TemplateReadTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots',
+        'AbstractTemplateElementWriteTool', 'TemplateElementUpdatePropsTool', 'TemplateSnapshotListTool', 'TemplateSnapshotRestoreTool',
+    ] as $file) {
+        require_once "{$wp}/{$file}.php";
+    }
+
+    require_once __DIR__ . '/fixtures/snapshot-wpdb.php';
+
+    $passed = 0;
+    $failed = 0;
+
+    function check(string $label, mixed $actual, mixed $expected): void
+    {
+        global $passed, $failed;
+
+        if ($actual === $expected) {
+            echo "[PASS] {$label}\n";
+            $passed++;
+
+            return;
+        }
+
+        echo "[FAIL] {$label}\n  expected: " . var_export($expected, true) . "\n  actual:   " . var_export($actual, true) . "\n";
+        $failed++;
+    }
+
+    /** A fresh snapshot table, and the store's per-request caches forgotten. */
+    function freshTable(): SnapshotFakeWpdb
+    {
+        $GLOBALS['wpdb'] = new SnapshotFakeWpdb();
+
+        foreach (['available', 'payloadLimit'] as $property) {
+            (new ReflectionProperty(LayoutSnapshotStore::class, $property))->setValue(null, null);
+        }
+
+        return $GLOBALS['wpdb'];
+    }
+
+    /** @return array<string, mixed> */
+    function page(string $text): array
+    {
+        return [
+            'type' => 'layout',
+            'children' => [
+                ['type' => 'section', 'props' => [], 'children' => [
+                    ['type' => 'row', 'props' => [], 'children' => [
+                        ['type' => 'column', 'props' => [], 'children' => [
+                            ['type' => 'text', 'props' => ['content' => $text]],
+                            ['type' => 'headline', 'props' => ['content' => 'Title']],
+                        ]],
+                    ]],
+                ]],
+            ],
+            'version' => '5.0.54',
+        ];
+    }
+
+    const TEXT = 'root>section[0]>row[0]>column[0]>text[0]';
+
+    // A layout with what breaks a careless write: an escaped quote and a \n inside HTML, a backslash, a price.
+    $tricky = '<p class=\"lead\">Price: $10 at C:\\dir</p>\n<a href="x">"quoted"</a>';
+
+    /** @param array<string, mixed> $target */
+    function updateText(array $target, string $etag, string $text): array
+    {
+        return (new TemplateElementUpdatePropsTool())->handle($target + [
+            'if_match' => $etag,
+            'path' => TEXT,
+            'props' => ['content' => $text],
+            'confirm_guarded_write' => true,
+        ]);
+    }
+
+    function snapshotsFor(array $target): array
+    {
+        return (new TemplateSnapshotListTool())->handle($target)['snapshots'] ?? [];
+    }
+
+    function restore(int $id, string $ifMatch, bool $dryRun): array
+    {
+        return (new TemplateSnapshotRestoreTool())->handle(['snapshot_id' => $id, 'if_match' => $ifMatch] + ($dryRun ? ['dry_run' => true] : ['confirm_guarded_write' => true]));
+    }
+
+    echo "=== LayoutSnapshotMath ===\n";
+
+    check('canonical sorts object keys at every depth', LayoutSnapshotMath::canonical(['b' => 1, 'a' => ['d' => 1, 'c' => 2]]), '{"a":{"c":2,"d":1},"b":1}');
+    check('canonical keeps list order', LayoutSnapshotMath::canonical([3, 1, 2]), '[3,1,2]');
+    check(
+        'restore_etag does not depend on key order',
+        LayoutSnapshotMath::restoreEtag('widget', ['content' => ['value' => 'x', 'exists' => true]]),
+        LayoutSnapshotMath::restoreEtag('widget', ['content' => ['exists' => true, 'value' => 'x']]),
+    );
+    check(
+        'restore_etag tells an absent field from an empty one',
+        LayoutSnapshotMath::restoreEtag('widget', ['content' => ['exists' => false, 'value' => null]]) === LayoutSnapshotMath::restoreEtag('widget', ['content' => ['exists' => true, 'value' => '']]),
+        false,
+    );
+    check('restore_etag depends on the kind', LayoutSnapshotMath::restoreEtag('a', []) === LayoutSnapshotMath::restoreEtag('b', []), false);
+    check('a written snapshot with the current etag matches', LayoutSnapshotMath::matchesCurrentState('written', 'e', 'e'), true);
+    check('an uncertain snapshot never matches', LayoutSnapshotMath::matchesCurrentState('uncertain', 'e', 'e'), false);
+    check('no etag on either side never matches', [LayoutSnapshotMath::matchesCurrentState('written', null, null), LayoutSnapshotMath::matchesCurrentState('written', 'e', null)], [false, false]);
+    check('expiry after 30 days', [LayoutSnapshotMath::isExpired(1000, 1000 + 30 * 86400), LayoutSnapshotMath::isExpired(1000, 1001 + 30 * 86400)], [false, true]);
+    check('payload limit without a packet size', LayoutSnapshotMath::payloadLimit(0), LayoutSnapshotMath::MAX_BYTES);
+    check('payload limit under a small packet', LayoutSnapshotMath::payloadLimit(1048576), 1048576 - LayoutSnapshotMath::PACKET_MARGIN);
+    check('target ids are printable ASCII up to 100', [LayoutSnapshotMath::validTargetId('abc-1'), LayoutSnapshotMath::validTargetId(''), LayoutSnapshotMath::validTargetId('a b'), LayoutSnapshotMath::validTargetId('é'), LayoutSnapshotMath::validTargetId(str_repeat('a', 101))], [true, false, false, false, false]);
+    check('elements by type, without the layout root', LayoutSnapshotMath::countByType(page('x')), ['column' => 1, 'headline' => 1, 'row' => 1, 'section' => 1, 'text' => 1]);
+    check('the rest fingerprint ignores the layout', LayoutSnapshotMath::restFingerprint(['name' => 'A', 'layout' => [1]], 'layout'), LayoutSnapshotMath::restFingerprint(['layout' => [2], 'name' => 'A'], 'layout'));
+
+    $strip = static fn (string $file): string => (string) preg_replace(['/^namespace .*$/m', '/^ \* Mirrored in .*$/m'], '', (string) file_get_contents($file));
+    check(
+        'both hosts run the same snapshot rules',
+        $strip("{$wp}/LayoutSnapshotMath.php") === $strip($root . '/packages/mirasai-joomla/packages/lib_mirasai/src/Tool/LayoutSnapshotMath.php'),
+        true,
+    );
+
+    echo "\n=== store: retention ===\n";
+
+    $db = freshTable();
+    $store = new LayoutSnapshotStore();
+
+    for ($i = 0; $i < 22; $i++) {
+        $store->insert('template', 'a', 'template', 't', null, null, ['fields' => ['layout' => ['exists' => true, 'value' => $i]]]);
+    }
+
+    $store->insert('template', 'b', 'template', 't', null, null, ['fields' => []]);
+    $store->purge('template', 'a');
+    $ids = array_column($store->listFor('template', 'a', 100), 'id');
+    check('a target keeps its newest 20 snapshots', [count($ids), max($ids), min($ids)], [20, 22, 3]);
+    check('another target is left alone', count($store->listFor('template', 'b', 100)), 1);
+    $db->age(22, 31 * 86400);
+    check('an expired snapshot is not listed', in_array(22, array_column($store->listFor('template', 'a', 100), 'id'), true), false);
+    check('nor returned by get()', [$store->get(22), $store->get(22, true)['id'] ?? null], [null, 22]);
+    $store->purge();
+    check('and the age purge deletes it', $store->get(22, true), null);
+    $store->insert('post', '7', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => 'x']]]);
+    $listed = $store->listFor(null, null, 100);
+    check('the listing reads the first payload field without the payload', [$listed[0]['first_field'], array_key_exists('payload', $listed[0])], ['yootheme_page', false]);
+    check('and gives null when there is none', array_column($store->listFor('template', 'b', 1), 'first_field'), [null]);
+
+    $db = freshTable();
+    $db->installed = false;
+    $missing = $store->insert('template', 'a', 'template', 't', null, null, []);
+    check('no table: snapshot_failed with a fix', [$missing['code'] ?? null, isset($missing['fix'])], ['snapshot_failed', true]);
+
+    $db = freshTable();
+    $db->maxAllowedPacket = LayoutSnapshotMath::PACKET_MARGIN + 100;
+    check('a payload over max_allowed_packet is snapshot_too_large', $store->insert('template', 'a', 'template', 't', null, null, ['fields' => str_repeat('x', 200)])['code'] ?? null, 'snapshot_too_large');
+
+    $db = freshTable();
+    $db->failInsert = true;
+    check('a refused insert is snapshot_failed', $store->insert('template', 'a', 'template', 't', null, null, [])['code'] ?? null, 'snapshot_failed');
+
+    echo "\n=== template: write, list, restore ===\n";
+
+    $db = freshTable();
+    $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => [
+        'tpl1' => ['name' => 'Single', 'type' => 'single-post', 'layout' => page($tricky)],
+    ]]);
+    $helper = new YoothemeWpHelper();
+    $read = $helper->resolveTarget(['key' => 'tpl1']);
+
+    $preview = (new TemplateElementUpdatePropsTool())->handle(['key' => 'tpl1', 'if_match' => $read['etag'], 'path' => TEXT, 'props' => ['content' => 'New'], 'dry_run' => true]);
+    check('a dry run saves no snapshot', [$db->rows, isset($preview['snapshot_id'])], [[], false]);
+
+    $write = updateText(['key' => 'tpl1'], $read['etag'], 'New');
+    check('an element write answers its snapshot_id', $write['snapshot_id'] ?? null, 1);
+    check('the snapshot holds the layout from before', json_decode($db->rows[1]['payload'], true)['fields']['layout']['value'] ?? null, page($tricky));
+    check('the snapshot is written, with the etags around the write', [$db->rows[1]['outcome'], $db->rows[1]['etag_before'], $db->rows[1]['etag_after']], ['written', $read['etag'], $write['new_etag']]);
+    check('and who made it', [$db->rows[1]['tool'], $db->rows[1]['user_id']], ['template/element-update-props', '3']);
+
+    $list = snapshotsFor(['key' => 'tpl1']);
+    check('snapshot-list shows it as the current state', [$list[0]['snapshot_id'] ?? null, $list[0]['matches_current_state'] ?? null], [1, true]);
+
+    $dry = restore(1, (string) $list[0]['restore_etag'], true);
+    check('the restore preview is a dry run', [$dry['dry_run'] ?? null, isset($dry['error'])], [true, false]);
+    check('it says the restore would change the target', $dry['would_change'] ?? null, true);
+    check('the current state is in the history', $dry['current_state_in_history'] ?? null, true);
+    check('no later snapshots', $dry['later_snapshots'] ?? null, []);
+    check('the record did not change, so the restore is complete', $dry['partial_restore'] ?? null, false);
+    check('the dry run writes nothing', count($db->rows), 1);
+
+    $done = restore(1, (string) $list[0]['restore_etag'], false);
+    $after = $helper->resolveTarget(['key' => 'tpl1']);
+    check('the restore puts the layout back', $after['layout'] ?? null, page($tricky));
+    check('it answers the new etag and its own snapshot', [$done['new_etag'] ?? null, $done['snapshot_id'] ?? null], [$after['etag'], 2]);
+    check('new_etag is the etag from before the first write', $done['new_etag'] ?? null, $read['etag']);
+
+    $list = snapshotsFor(['key' => 'tpl1']);
+    check('the restore snapshot is now the current state', array_column($list, 'matches_current_state', 'snapshot_id'), [2 => true, 1 => false]);
+    check('a restore can be restored', restore(2, (string) $list[0]['restore_etag'], false)['new_etag'] ?? null, $write['new_etag']);
+
+    $oldEtag = (string) snapshotsFor(['key' => 'tpl1'])[0]['restore_etag'];
+    $read = $helper->resolveTarget(['key' => 'tpl1']);
+    updateText(['key' => 'tpl1'], $read['etag'], 'Later');
+    $stale = restore(1, $oldEtag, true);
+    check('a restore_etag from before a later write is stale', $stale['code'] ?? null, 'stale_etag');
+    $dry = restore(1, (string) $stale['expected_etag'], true);
+    check('the expected_etag works', isset($dry['error']), false);
+    check('the later snapshots are listed oldest first', array_column($dry['later_snapshots'] ?? [], 'snapshot_id'), [2, 3, 4]);
+
+    $state = json_decode($GLOBALS['test_options']['yootheme'], true);
+    $state['templates']['tpl1']['name'] = 'Renamed';
+    $GLOBALS['test_options']['yootheme'] = json_encode($state);
+    $dry = restore(1, (string) snapshotsFor(['key' => 'tpl1'])[0]['restore_etag'], true);
+    check('a renamed template is a partial restore', $dry['partial_restore'] ?? null, true);
+    check('the Builder change is not in the history', $dry['current_state_in_history'] ?? null, false);
+    check('both warnings are given', count($dry['warnings'] ?? []), 2);
+
+    $db->age(1, 31 * 86400);
+    check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');
+    check('an unknown snapshot is refused', restore(999, 'x', true)['code'] ?? null, 'snapshot_not_found');
+    check('the confirm needs confirm_guarded_write', (new TemplateSnapshotRestoreTool())->handle(['snapshot_id' => 2, 'if_match' => 'x'])['code'] ?? null, 'guarded_write_confirmation_required');
+
+    echo "\n=== post meta: byte for byte ===\n";
+
+    $db = freshTable();
+    $raw = json_encode(page($tricky), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $GLOBALS['test_posts'][7] = (object) ['ID' => 7, 'post_title' => 'Page', 'post_type' => 'page', 'post_status' => 'publish', 'post_content' => 'Plain text'];
+    $GLOBALS['test_meta'][7] = ['yootheme_page' => $raw];
+    $read = $helper->resolveTarget(['post_id' => 7]);
+    $write = updateText(['post_id' => 7], $read['etag'], 'Meta change');
+    check('the write goes to the meta', str_contains($GLOBALS['test_meta'][7]['yootheme_page'], 'Meta change'), true);
+    check('the meta written still decodes, so it stays the active storage', (new LayoutSnapshots())->activePostStorage(7), 'yootheme_page');
+
+    $list = snapshotsFor(['post_id' => 7]);
+    check('the listing names the meta key', [$list[0]['kind'] ?? null, $list[0]['post_storage'] ?? null], ['post_meta', 'yootheme_page']);
+    $done = restore($write['snapshot_id'], (string) $list[0]['restore_etag'], false);
+    check('the restored meta is the original bytes', $GLOBALS['test_meta'][7]['yootheme_page'] === $raw, true);
+    check('the restore reports it', $done['restored'] ?? null, true);
+    check('the restore names the state it replaced, for the action log', $done['old_etag'] ?? null, $write['new_etag']);
+
+    // A storage YOOtheme reads first gets a layout after the snapshot.
+    $GLOBALS['test_meta'][7]['_yootheme_page'] = json_encode(page('Elsewhere'));
+    check('a higher-priority storage with a layout is storage_changed', restore($write['snapshot_id'], (string) snapshotsFor(['post_id' => 7])[1]['restore_etag'], true)['code'] ?? null, 'storage_changed');
+    unset($GLOBALS['test_meta'][7]['_yootheme_page']);
+    $GLOBALS['test_meta'][7]['yootheme_builder'] = json_encode(page('Lower'));
+    $listed = array_column(snapshotsFor(['post_id' => 7]), 'restore_etag', 'snapshot_id');
+    check('a lower-priority one is not', isset(restore($write['snapshot_id'], (string) $listed[$write['snapshot_id']], true)['error']), false);
+    unset($GLOBALS['test_meta'][7]['yootheme_builder']);
+
+    $read = $helper->resolveTarget(['post_id' => 7]);
+    $GLOBALS['test_meta_dropped'] = true;
+    $lost = updateText(['post_id' => 7], $read['etag'], 'Never saved');
+    $GLOBALS['test_meta_dropped'] = false;
+    check('a meta write WordPress did not save is write_not_persisted', [$lost['code'] ?? null, is_int($lost['snapshot_id'] ?? null)], ['write_not_persisted', true]);
+    check('and its snapshot is uncertain', $db->rows[$lost['snapshot_id']]['outcome'] ?? null, 'uncertain');
+
+    echo "\n=== post_content comment ===\n";
+
+    $db = freshTable();
+    $GLOBALS['test_meta'][8] = [];
+    $content = "<div>Stale text</div>\n<!--more-->\n<!-- " . json_encode(page($tricky), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ' -->';
+    $GLOBALS['test_posts'][8] = (object) ['ID' => 8, 'post_title' => 'Comment', 'post_type' => 'page', 'post_status' => 'publish', 'post_content' => $content];
+    $read = $helper->resolveTarget(['post_id' => 8]);
+    $write = updateText(['post_id' => 8], $read['etag'], 'Comment change');
+    check('the comment write regenerates the plain text', str_contains($GLOBALS['test_posts'][8]->post_content, 'Stale text'), false);
+    restore($write['snapshot_id'], (string) snapshotsFor(['post_id' => 8])[0]['restore_etag'], false);
+    check('the restore puts post_content back byte for byte, plain text included', $GLOBALS['test_posts'][8]->post_content === $content, true);
+
+    echo "\n=== widget ===\n";
+
+    $db = freshTable();
+    $widgetContent = json_encode(page($tricky), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $GLOBALS['test_options']['widget_builderwidget'] = ['builderwidget-2' => ['title' => 'Footer', 'content' => $widgetContent], '_multiwidget' => 1];
+    $read = $helper->resolveTarget(['widget_id' => 'builderwidget-2']);
+    $write = updateText(['widget_id' => 'builderwidget-2'], $read['etag'], 'Widget change');
+    restore($write['snapshot_id'], (string) snapshotsFor(['widget_id' => 'builderwidget-2'])[0]['restore_etag'], false);
+    check('the widget content comes back byte for byte', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] === $widgetContent, true);
+
+    $snapshots = new LayoutSnapshots();
+    $snapshots->writeFields('widget', 'builderwidget-2', 'widget', ['content' => ['exists' => false, 'value' => null]]);
+    check('an absent field is removed again', array_key_exists('content', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']), false);
+    $snapshots->writeFields('widget', 'builderwidget-2', 'widget', ['content' => ['exists' => true, 'value' => '{broken']]);
+    check('a broken value is written back as it was', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], '{broken');
+
+    echo "\n=== no table ===\n";
+
+    $db = freshTable();
+    $db->installed = false;
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $widgetContent;
+    $read = $helper->resolveTarget(['widget_id' => 'builderwidget-2']);
+    $refused = updateText(['widget_id' => 'builderwidget-2'], $read['etag'], 'Unprotected');
+    check('without the table the write is refused', $refused['code'] ?? null, 'snapshot_failed');
+    check('and nothing is written', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], $widgetContent);
+    check('snapshot-list says the table is missing', (new TemplateSnapshotListTool())->handle([])['code'] ?? null, 'snapshot_failed');
+
+    echo "\n{$passed} passed, {$failed} failed\n";
+    exit($failed === 0 ? 0 : 1);
+}

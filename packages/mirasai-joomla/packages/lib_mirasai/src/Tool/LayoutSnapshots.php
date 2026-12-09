@@ -1,0 +1,290 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mirasai\Library\Tool;
+
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
+
+/**
+ * Snapshots of the raw fields a layout write overwrites, and their restore. A write calls begin() before it
+ * writes and finishWrite() after; a snapshot is never deleted because a write failed. See docs/layout-snapshots.md.
+ *
+ * Targets: template (#__extensions custom_data, field layout), article (#__content fulltext and introtext) and
+ * module (#__modules content of a YOOtheme Builder module).
+ */
+final class LayoutSnapshots
+{
+    private YooThemeHelper $helper;
+
+    private LayoutSnapshotStore $store;
+
+    public function __construct(private readonly DatabaseInterface $db, ?YooThemeHelper $helper = null, ?LayoutSnapshotStore $store = null)
+    {
+        $this->helper = $helper ?? new YooThemeHelper($db);
+        $this->store = $store ?? new LayoutSnapshotStore($db);
+    }
+
+    public function store(): LayoutSnapshotStore
+    {
+        return $this->store;
+    }
+
+    /**
+     * The raw fields a write to this target would overwrite.
+     *
+     * @return array{kind: string, fields: array<string, array{exists: bool, value: mixed}>, record?: array<string, mixed>, layout_field?: string}|null
+     *         null when the target does not exist
+     */
+    public function capture(string $storage, string $targetId): ?array
+    {
+        if ($storage === 'template') {
+            $record = $this->helper->loadTemplates()[$targetId] ?? null;
+
+            if (!is_array($record)) {
+                return null;
+            }
+
+            $exists = array_key_exists('layout', $record);
+
+            return [
+                'kind' => 'template',
+                'fields' => ['layout' => ['exists' => $exists, 'value' => $exists ? $record['layout'] : null]],
+                'record' => $record,
+                'layout_field' => 'layout',
+            ];
+        }
+
+        if ($storage === 'article') {
+            $article = $this->helper->loadArticle((int) $targetId);
+
+            if ($article === null) {
+                return null;
+            }
+
+            return [
+                'kind' => 'article',
+                'fields' => [
+                    'fulltext' => ['exists' => true, 'value' => (string) ($article['fulltext'] ?? '')],
+                    'introtext' => ['exists' => true, 'value' => (string) ($article['introtext'] ?? '')],
+                ],
+            ];
+        }
+
+        if ($storage === 'module') {
+            $module = $this->helper->loadModule((int) $targetId);
+
+            if ($module === null || (string) ($module['module'] ?? '') !== 'mod_yootheme_builder') {
+                return null;
+            }
+
+            return [
+                'kind' => 'module',
+                'fields' => ['content' => ['exists' => true, 'value' => (string) ($module['content'] ?? '')]],
+            ];
+        }
+
+        return null;
+    }
+
+    /** The etag the element tools check for this target, or null when the target is gone. */
+    public function readEtag(string $storage, string $targetId): ?string
+    {
+        if ($storage === 'template') {
+            $record = $this->helper->loadTemplates()[$targetId] ?? null;
+
+            return is_array($record) ? $this->helper->buildTemplateEtag($record) : null;
+        }
+
+        if ($storage === 'article') {
+            $article = $this->helper->loadArticle((int) $targetId);
+
+            return $article === null ? null : $this->helper->buildArticleLayoutEtag($article);
+        }
+
+        if ($storage === 'module') {
+            $module = $this->helper->loadModule((int) $targetId);
+
+            return $module === null || (string) ($module['module'] ?? '') !== 'mod_yootheme_builder'
+                ? null
+                : $this->helper->buildModuleLayoutEtag($module);
+        }
+
+        return null;
+    }
+
+    /**
+     * Save the pending snapshot of a target, right before the write.
+     *
+     * @param array<string, mixed> $extra more payload, e.g. the source of a template translation
+     * @return array<string, mixed> the begun snapshot to pass to finishWrite(), or an error
+     */
+    public function begin(string $storage, string $targetId, string $tool, array $extra = []): array
+    {
+        $captured = $this->capture($storage, $targetId);
+
+        if ($captured === null) {
+            return ['error' => "The {$storage} {$targetId} to snapshot was not found.", 'code' => 'target_not_found'];
+        }
+
+        $rest = isset($captured['record'], $captured['layout_field'])
+            ? LayoutSnapshotMath::restFingerprint($captured['record'], $captured['layout_field'])
+            : null;
+        $etagBefore = $this->readEtag($storage, $targetId);
+        $inserted = $this->store->insert(
+            $storage,
+            $targetId,
+            $captured['kind'],
+            $tool,
+            $etagBefore,
+            $rest,
+            ['fields' => $captured['fields']] + $extra,
+        );
+
+        if (isset($inserted['error'])) {
+            return $inserted;
+        }
+
+        return [
+            'snapshot_id' => $inserted['id'],
+            'etag_before' => $etagBefore,
+            'storage' => $storage,
+            'target_id' => $targetId,
+            'kind' => $captured['kind'],
+            'fields' => $captured['fields'],
+        ];
+    }
+
+    /**
+     * After a layout write: did it land? A write that should have changed the target and left it as it was, a
+     * target whose layout can no longer be read, or a layout turned back into the old one is uncertain.
+     *
+     * @param array<string, mixed> $begun from begin()
+     * @param array<string, mixed> $payloadChanges merged into the snapshot payload
+     * @return array{written: bool, etag_after: string|null}
+     */
+    public function finishWrite(array $begun, bool $changeExpected, array $payloadChanges = []): array
+    {
+        $after = $this->capture($begun['storage'], $begun['target_id']);
+        $etag = $this->readEtag($begun['storage'], $begun['target_id']);
+        $written = $after !== null && $etag !== null;
+
+        if ($written && $changeExpected) {
+            $before = $this->decodeLayout($begun['kind'], $begun['fields']);
+            $now = $this->decodeLayout($after['kind'], $after['fields']);
+
+            if ($now === null
+                || LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'])
+                || ($before !== null && LayoutSnapshotMath::canonical($before) === LayoutSnapshotMath::canonical($now))
+            ) {
+                $written = false;
+            }
+        }
+
+        return $this->finish($begun, $written, $written ? $etag : null, $payloadChanges);
+    }
+
+    /**
+     * After a restore: every restored field must read back exactly as the snapshot holds it.
+     *
+     * @param array<string, mixed> $begun from begin()
+     * @param array<string, array{exists: bool, value: mixed}> $restored
+     * @return array{written: bool, etag_after: string|null}
+     */
+    public function finishRestore(array $begun, array $restored): array
+    {
+        $after = $this->capture($begun['storage'], $begun['target_id']);
+        $written = $after !== null && LayoutSnapshotMath::sameFields($after['fields'], $restored);
+
+        return $this->finish($begun, $written, $written ? $this->readEtag($begun['storage'], $begun['target_id']) : null);
+    }
+
+    /**
+     * Write raw fields back, bypassing the layout writers: no re-encoding, no regenerated introtext.
+     *
+     * @param array<string, array{exists: bool, value: mixed}> $fields
+     * @return array<string, mixed> the cache report, or an error
+     */
+    public function writeFields(string $storage, string $targetId, string $kind, array $fields): array
+    {
+        if ($kind === 'template') {
+            $templates = $this->helper->loadTemplates();
+
+            if (!is_array($templates[$targetId] ?? null)) {
+                return ['error' => "Template {$targetId} not found.", 'code' => 'target_not_found'];
+            }
+
+            $value = $fields['layout'] ?? ['exists' => false, 'value' => null];
+
+            if ($value['exists']) {
+                $templates[$targetId]['layout'] = $value['value'];
+            } else {
+                unset($templates[$targetId]['layout']);
+            }
+
+            return $this->helper->writeTemplates($templates);
+        }
+
+        $id = (int) $targetId;
+        $query = $this->db->getQuery(true);
+
+        if ($kind === 'article') {
+            $fulltext = (string) ($fields['fulltext']['value'] ?? '');
+            $introtext = (string) ($fields['introtext']['value'] ?? '');
+            $query->update($this->db->quoteName('#__content'))
+                ->set($this->db->quoteName('fulltext') . ' = :fulltext')
+                ->set($this->db->quoteName('introtext') . ' = :introtext')
+                ->bind(':fulltext', $fulltext)
+                ->bind(':introtext', $introtext);
+        } elseif ($kind === 'module') {
+            $content = (string) ($fields['content']['value'] ?? '');
+            $query->update($this->db->quoteName('#__modules'))
+                ->set($this->db->quoteName('content') . ' = :content')
+                ->bind(':content', $content);
+        } else {
+            return ['error' => "Snapshot kind {$kind} cannot be restored here.", 'code' => 'snapshot_unreadable'];
+        }
+
+        $query->where($this->db->quoteName('id') . ' = :id')->bind(':id', $id, ParameterType::INTEGER);
+        $this->db->setQuery($query)->execute();
+
+        return $this->helper->invalidateBuilderCache();
+    }
+
+    /**
+     * The layout held by a set of raw fields, or null when they hold none.
+     *
+     * @param array<string, array{exists: bool, value: mixed}> $fields
+     * @return array<string, mixed>|null
+     */
+    public function decodeLayout(string $kind, array $fields): ?array
+    {
+        $value = static fn (string $field): mixed => ($fields[$field]['exists'] ?? false) ? $fields[$field]['value'] : null;
+
+        return match ($kind) {
+            'template' => is_array($value('layout')) ? $value('layout') : null,
+            'article' => $this->helper->getArticleLayout(['fulltext' => $value('fulltext')]),
+            'module' => $this->helper->getModuleLayout(['content' => $value('content')]),
+            default => null,
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $begun
+     * @param array<string, mixed> $payloadChanges
+     * @return array{written: bool, etag_after: string|null}
+     */
+    private function finish(array $begun, bool $written, ?string $etagAfter, array $payloadChanges = []): array
+    {
+        $this->store->finish(
+            (int) $begun['snapshot_id'],
+            $written ? LayoutSnapshotMath::OUTCOME_WRITTEN : LayoutSnapshotMath::OUTCOME_UNCERTAIN,
+            $etagAfter,
+            $payloadChanges,
+        );
+        $this->store->purge($begun['storage'], $begun['target_id']);
+
+        return ['written' => $written, 'etag_after' => $etagAfter];
+    }
+}

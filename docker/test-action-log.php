@@ -64,6 +64,11 @@ foreach (['wordpress' => \Mirasai\WordPress\Mcp\McpActionRecord::class, 'joomla'
     check(!preg_match('/[\r\n]/', $odd['target'] . $odd['client']), "$host: control characters removed");
     check(mb_strlen($odd['client']) === 121, "$host: long client name clipped");
     check(str_starts_with($odd['target'], 'post_id=7'), "$host: integer targets kept");
+
+    $snapshotted = $R::build('template/element-delete', 'guarded_write', ['post_id' => 9, 'path' => 'p'], ['action' => 'deleted', 'snapshot_id' => 41, 'new_etag' => 'n'], $router);
+    check($snapshotted['target'] === 'post_id=9, path=p, snapshot=41', "$host: the snapshot a write saved is recorded");
+    $restore = $R::build('template/snapshot-restore', 'guarded_write', ['snapshot_id' => 41, 'if_match' => 'r'], ['restored' => true, 'snapshot_id' => 42, 'new_etag' => 'n'], $router);
+    check($restore['target'] === 'snapshot_id=41, snapshot=42', "$host: a restore records the snapshot it put back and the one it saved");
 }
 
 $wp = file_get_contents($root . '/packages/mirasai-wp/src/Mcp/McpActionRecord.php');

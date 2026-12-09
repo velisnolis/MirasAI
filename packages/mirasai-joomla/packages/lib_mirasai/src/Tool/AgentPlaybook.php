@@ -14,7 +14,7 @@ namespace Mirasai\Library\Tool;
  */
 class AgentPlaybook
 {
-    public const VERSION = 5;
+    public const VERSION = 6;
 
     /**
      * Short initialize prefix. Agents often skip long instructions; the full
@@ -168,6 +168,7 @@ class AgentPlaybook
                 'several_changes' => 'Several changes to one layout go in one call: template/element-batch applies operations in order under one if_match, all or nothing, and template/element-replace-children swaps every child of an element (path root rebuilds the page) instead of deleting and adding one by one. Every write answers new_etag, which is the if_match of the next write: do not re-read the layout between writes. Independent calls, such as reading several layouts, go in one mirasai/batch on the router.',
                 'paths' => 'Copy paths from template/element-list or template/read mode=outline. The number is the position among all the children of the parent, not among those of the same type: text[2] is the third child, whatever the first two are. A path that does not resolve answers resolved_path, available_children and, when it can tell, did_you_mean: check that suggestion before writing with it.',
                 'fallback_content' => 'A write to the article answers fallback_content. regenerated: the plain HTML in introtext, which Joomla search reads, matches the layout again. stale: YOOtheme could not render it here and it keeps the old text until the article is saved once in the Builder; visitors are not affected either way.',
+                'undo' => 'Every element write and template/translate overwrite saves the layout it replaces first and answers its snapshot_id. To undo: template/snapshot-list for the target, then template/snapshot-restore with that snapshot_id, its restore_etag as if_match, a dry run first. Read later_snapshots and warnings before confirming: restoring an older snapshot also drops the writes made after it. An article gets its introtext back as it was. Snapshots last 30 days, 20 per target. A write that answers snapshot_failed did not happen.',
                 'not_the_same_as' => 'YOOtheme Style / theme.css. Builder JSON does not go through less.js.',
                 'avoid' => ['SQL on #__content fulltext', 'editing layout JSON on disk', 'Customizer'],
             ],

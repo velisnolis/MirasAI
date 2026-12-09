@@ -274,6 +274,19 @@ expect('joomla template/layout-init takes whitespace as blank', $init::notBlankR
 expect('joomla template/layout-init refuses an article with introtext', $init::notBlankReason(['introtext' => '<p>x</p>'] + $article), 'introtext is not empty.');
 expect('joomla template/layout-init refuses an article with a layout', $init::notBlankReason(['fulltext' => '<!-- {"type":"layout"} -->'] + $article), 'fulltext is not empty.');
 
+require_once $libSrc . '/Tool/LayoutSnapshotMath.php';
+require_once $yoothemeToolSrc . '/TemplateSnapshotListTool.php';
+require_once $yoothemeToolSrc . '/TemplateSnapshotRestoreTool.php';
+
+$snapshotList = \Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateSnapshotListTool::class;
+expect('joomla template/snapshot-list filters by the joomla targets', array_keys(schemaForToolWithoutConstructor($snapshotList)['properties']), ['key', 'article_id', 'module_id', 'limit']);
+expect('joomla template/snapshot-list is a read', (new \ReflectionClass($snapshotList))->newInstanceWithoutConstructor()->getPermissions()['risk_level'], 'read');
+$snapshotRestore = \Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateSnapshotRestoreTool::class;
+$restoreSchema = schemaForToolWithoutConstructor($snapshotRestore);
+expect('joomla template/snapshot-restore takes a snapshot and its restore_etag', array_keys($restoreSchema['properties']), ['snapshot_id', 'if_match', 'dry_run', 'confirm_guarded_write']);
+expect('joomla template/snapshot-restore requires snapshot_id and if_match', $restoreSchema['required'], ['snapshot_id', 'if_match']);
+expect('joomla template/snapshot-restore is a guarded write', (new \ReflectionClass($snapshotRestore))->newInstanceWithoutConstructor()->getPermissions()['risk_level'], 'guarded_write');
+
 if ($failed > 0) {
     echo "\n{$failed} schema test(s) failed.\n";
     exit(1);

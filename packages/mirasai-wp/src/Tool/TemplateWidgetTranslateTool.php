@@ -184,6 +184,19 @@ class TemplateWidgetTranslateTool extends AbstractTool
         $targetWidgetKey = 'builderwidget-' . $targetWidgetId;
         $willInsertSidebar = $existingTargetId === null && $copySidebarPosition && $sidebarPlacement !== null;
 
+        $snapshots = null;
+        $begun = null;
+
+        // Overwriting an existing translated widget: snapshot its content first. A new one has nothing to keep.
+        if (!$dryRun && $existingTargetId !== null && is_array($widgets[$existingTargetId] ?? null)) {
+            $snapshots = new LayoutSnapshots($helper);
+            $begun = $snapshots->begin('widget', (string) $existingTargetId, $this->getName());
+
+            if (isset($begun['error'])) {
+                return $begun;
+            }
+        }
+
         if (!$dryRun) {
             $widgets[$targetWidgetId] = $targetWidget;
             update_option('widget_builderwidget', $widgets, false);
@@ -197,6 +210,26 @@ class TemplateWidgetTranslateTool extends AbstractTool
         $cache = $dryRun
             ? ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run']
             : $helper->invalidateBuilderCache();
+        $targetEtag = $helper->etag($targetWidget);
+
+        if ($snapshots !== null && $begun !== null) {
+            $check = $snapshots->finishWrite(
+                $begun,
+                !LayoutSnapshotMath::sameFields($begun['fields'], ['content' => ['exists' => true, 'value' => $targetWidget['content'] ?? null]]),
+            );
+
+            if (!$check['written']) {
+                return [
+                    'error' => 'The translated widget did not read back as written. It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous content back.',
+                    'code' => 'write_not_persisted',
+                    'target_widget_id' => $targetWidgetId,
+                    'snapshot_id' => $begun['snapshot_id'],
+                    'cache' => $cache,
+                ];
+            }
+
+            $targetEtag = (string) $check['etag_after'];
+        }
 
         $response = [
             'source_widget_id' => $widgetId,
@@ -206,7 +239,7 @@ class TemplateWidgetTranslateTool extends AbstractTool
             'action' => $existingTargetId !== null ? 'updated' : 'created',
             'title' => $targetWidget['title'],
             'source_etag' => $currentSourceEtag,
-            'target_etag' => $helper->etag($targetWidget),
+            'target_etag' => $targetEtag,
             'source_language' => $sourceLanguage,
             'sidebar' => $sidebarPlacement['sidebar'] ?? null,
             'sidebar_inserted' => !$dryRun && $willInsertSidebar,
@@ -214,6 +247,10 @@ class TemplateWidgetTranslateTool extends AbstractTool
             'cache' => $cache,
             'write_performed' => !$dryRun,
         ];
+
+        if ($begun !== null) {
+            $response['snapshot_id'] = $begun['snapshot_id'];
+        }
 
         if ($dryRun) {
             $response['note'] = 'No changes were written. Retry with confirm_guarded_write=true and the same if_match if the preview is still current.';

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mirasai\Plugin\Mirasai\Yootheme\Tool;
 
 use Mirasai\Library\Tool\AbstractTool;
+use Mirasai\Library\Tool\LayoutSnapshots;
 use Mirasai\Library\Tool\YooThemeElementNavigator;
 use Mirasai\Library\Tool\YooThemeHelper;
 
@@ -322,8 +323,10 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
         $this->yooHelper->setTemplateLayout($template, $mutation['layout']);
         $newEtag = $this->yooHelper->buildTemplateEtag($template);
+        $wouldChange = !hash_equals($currentEtag, $newEtag);
         $responseTemplates = $templates;
         $responseTemplates[$key] = $template;
+        $snapshotId = null;
 
         if ($dryRun) {
             $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
@@ -351,7 +354,15 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
             $freshTemplates[$key] = $template;
             $responseTemplates = $freshTemplates;
-            $cache = $this->yooHelper->writeTemplates($freshTemplates);
+            $written = $this->writeWithSnapshot('template', $key, $wouldChange, fn (): array => [
+                'cache' => $this->yooHelper->writeTemplates($freshTemplates),
+            ]);
+
+            if (isset($written['error'])) {
+                return $written;
+            }
+
+            ['cache' => $cache, 'new_etag' => $newEtag, 'snapshot_id' => $snapshotId] = $written;
         }
 
         unset($mutation['layout']);
@@ -359,12 +370,16 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $response = array_merge([
             'key' => $key,
             'dry_run' => $dryRun,
-            'would_change' => !hash_equals($currentEtag, $newEtag),
+            'would_change' => $wouldChange,
             'old_etag' => $currentEtag,
             'new_etag' => $newEtag,
             'collection_etag' => $this->yooHelper->buildTemplatesEtag($responseTemplates),
             'cache' => $cache,
         ], $mutation);
+
+        if ($snapshotId !== null) {
+            $response['snapshot_id'] = $snapshotId;
+        }
 
         if ($dryRun) {
             $response['action'] = 'preview';
@@ -423,12 +438,24 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
         $this->yooHelper->setArticleLayout($article, $mutation['layout']);
         $newEtag = $this->yooHelper->buildArticleLayoutEtag($article);
+        $wouldChange = !hash_equals($currentEtag, $newEtag);
+        $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
+        $fallbackContent = null;
+        $snapshotId = null;
 
-        $cache = $dryRun
-            ? ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run']
-            : $this->yooHelper->writeArticleLayout($article);
-        // An article keeps plain HTML in introtext; the write says whether it still matches.
-        $fallbackContent = $dryRun ? null : $this->yooHelper->regenerateArticleIntrotext($article);
+        if (!$dryRun) {
+            $written = $this->writeWithSnapshot('article', (string) $articleId, $wouldChange, fn (): array => [
+                'cache' => $this->yooHelper->writeArticleLayout($article),
+                // An article keeps plain HTML in introtext; the write says whether it still matches.
+                'fallback_content' => $this->yooHelper->regenerateArticleIntrotext($article),
+            ]);
+
+            if (isset($written['error'])) {
+                return $written;
+            }
+
+            ['cache' => $cache, 'fallback_content' => $fallbackContent, 'new_etag' => $newEtag, 'snapshot_id' => $snapshotId] = $written;
+        }
 
         unset($mutation['layout']);
 
@@ -438,7 +465,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
             'article_title' => (string) ($article['title'] ?? ''),
             'article_state' => (int) ($article['state'] ?? 0),
             'dry_run' => $dryRun,
-            'would_change' => !hash_equals($currentEtag, $newEtag),
+            'would_change' => $wouldChange,
             'old_etag' => $currentEtag,
             'new_etag' => $newEtag,
             'cache' => $cache,
@@ -446,6 +473,10 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
         if ($fallbackContent !== null) {
             $response['fallback_content'] = $fallbackContent;
+        }
+
+        if ($snapshotId !== null) {
+            $response['snapshot_id'] = $snapshotId;
         }
 
         if ($dryRun) {
@@ -510,10 +541,21 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
         $this->yooHelper->setModuleLayout($module, $mutation['layout']);
         $newEtag = $this->yooHelper->buildModuleLayoutEtag($module);
+        $wouldChange = !hash_equals($currentEtag, $newEtag);
+        $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
+        $snapshotId = null;
 
-        $cache = $dryRun
-            ? ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run']
-            : $this->yooHelper->writeModuleLayout($module);
+        if (!$dryRun) {
+            $written = $this->writeWithSnapshot('module', (string) $moduleId, $wouldChange, fn (): array => [
+                'cache' => $this->yooHelper->writeModuleLayout($module),
+            ]);
+
+            if (isset($written['error'])) {
+                return $written;
+            }
+
+            ['cache' => $cache, 'new_etag' => $newEtag, 'snapshot_id' => $snapshotId] = $written;
+        }
 
         unset($mutation['layout']);
 
@@ -524,11 +566,15 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
             'module_type' => (string) ($module['module'] ?? ''),
             'module_published' => (int) ($module['published'] ?? 0),
             'dry_run' => $dryRun,
-            'would_change' => !hash_equals($currentEtag, $newEtag),
+            'would_change' => $wouldChange,
             'old_etag' => $currentEtag,
             'new_etag' => $newEtag,
             'cache' => $cache,
         ], $mutation);
+
+        if ($snapshotId !== null) {
+            $response['snapshot_id'] = $snapshotId;
+        }
 
         if ($dryRun) {
             $response['action'] = 'preview';
@@ -538,5 +584,48 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         }
 
         return $response;
+    }
+
+    /**
+     * Save the raw fields this write overwrites, make the write, and check that it landed: no snapshot, no
+     * write. $write makes the write and returns at least its cache report under cache.
+     *
+     * @param callable(): array<string, mixed> $write
+     * @return array<string, mixed> what $write returned plus new_etag (what was saved) and snapshot_id, or an error
+     */
+    private function writeWithSnapshot(string $storage, string $targetId, bool $wouldChange, callable $write): array
+    {
+        $snapshots = new LayoutSnapshots($this->db, $this->yooHelper);
+        $begun = $snapshots->begin($storage, $targetId, $this->getName());
+
+        if (isset($begun['error'])) {
+            return $begun;
+        }
+
+        try {
+            $written = $write();
+        } catch (\Throwable $exception) {
+            $snapshots->finishWrite($begun, $wouldChange);
+
+            return [
+                'error' => 'The layout write failed: ' . $exception->getMessage(),
+                'code' => 'write_failed',
+                'snapshot_id' => $begun['snapshot_id'],
+            ];
+        }
+
+        $check = $snapshots->finishWrite($begun, $wouldChange);
+
+        if (!$check['written']) {
+            return [
+                'error' => 'The layout did not read back as written. It may be partly saved; template/snapshot-list and template/snapshot-restore with this snapshot_id put the previous layout back.',
+                'code' => 'write_not_persisted',
+                'snapshot_id' => $begun['snapshot_id'],
+                'cache' => $written['cache'] ?? null,
+            ];
+        }
+
+        // The etag of what was saved: the next if_match.
+        return $written + ['new_etag' => (string) $check['etag_after'], 'snapshot_id' => $begun['snapshot_id']];
     }
 }

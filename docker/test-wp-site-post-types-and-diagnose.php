@@ -63,10 +63,22 @@ function apply_filters(string $hookName, mixed $value, mixed ...$args): mixed
 $GLOBALS['wpdb'] = new class {
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
+    public string $prefix = 'wp_';
 
     public function prepare(string $query, mixed ...$args): string
     {
         return $query;
+    }
+
+    public function esc_like(string $text): string
+    {
+        return $text;
+    }
+
+    // No layout snapshot table on this fake site.
+    public function get_var(string $query): mixed
+    {
+        return null;
     }
 
     /**
@@ -201,6 +213,8 @@ require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/AgentPlaybook.php
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/WordPressTranslationHelper.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/AcfHelper.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/YoothemeWpHelper.php';
+require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/LayoutSnapshotMath.php';
+require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/LayoutSnapshotStore.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/WordPressAbilityPolicy.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/ToolRegistry.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/SystemDiagnoseTool.php';
@@ -245,6 +259,7 @@ $hasStagingWarning = static fn(array $warnings): bool => count(array_filter(
     static fn(string $w): bool => str_contains($w, 'blog_public=0')
 )) > 0;
 expectWpModel('production with blog_public=1 has no staging warning', $hasStagingWarning($prodPublic['warnings']), false);
+expectWpModel('diagnose says the layout snapshot table is missing', $prodPublic['services']['yootheme']['layout_snapshots']['available'] ?? null, false);
 
 $GLOBALS['test_wp_options']['blog_public'] = '0';
 $prodNoindex = $diagnose->handle([]);

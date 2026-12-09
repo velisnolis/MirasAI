@@ -21,6 +21,8 @@ namespace {
         require_once "$root/packages/$dir/ToolRegistry.php";
     }
     require_once "$root/packages/mirasai-wp/src/Tool/RuntimeSettings.php";
+    require_once "$root/packages/mirasai-wp/src/Tool/LayoutSnapshotMath.php";
+    require_once "$root/packages/mirasai-wp/src/Tool/LayoutSnapshotStore.php";
     require_once "$root/packages/mirasai-wp/src/Mcp/McpActionRecord.php";
     require_once "$root/packages/mirasai-wp/src/Mcp/PreviewToken.php";
     require_once "$root/packages/mirasai-wp/src/Mcp/McpHandler.php";

@@ -141,9 +141,13 @@ namespace {
     $plugin = $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool';
     $writeTools = ['Add', 'UpdateProps', 'Move', 'Clone', 'Delete', 'SourceSet', 'SourceDelete', 'ReplaceChildren', 'Batch'];
 
-    foreach (['ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator', 'YoothemePropsValidator', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait', 'TemplateReadTool', 'AbstractTemplateElementWriteTool'] as $file) {
+    foreach (['ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator', 'YoothemePropsValidator', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait', 'TemplateReadTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'AbstractTemplateElementWriteTool'] as $file) {
         require_once "{$wp}/{$file}.php";
     }
+
+    // Every WordPress layout write saves a snapshot first.
+    require_once __DIR__ . '/fixtures/snapshot-wpdb.php';
+    $GLOBALS['wpdb'] = new SnapshotFakeWpdb();
 
     foreach (['ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YooThemeHelper', 'YooThemeElementNavigator'] as $file) {
         require_once "{$lib}/{$file}.php";

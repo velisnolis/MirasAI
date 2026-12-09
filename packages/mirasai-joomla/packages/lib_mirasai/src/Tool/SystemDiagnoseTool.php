@@ -71,6 +71,13 @@ class SystemDiagnoseTool extends AbstractTool
             'template/element-delete',
             'template/read',
         ]), 'YOOtheme addon tools are registered when YOOtheme is installed.');
+        // Layout writes refuse with snapshot_failed while the table is missing.
+        $yootheme['layout_snapshots'] = [
+            'available' => (new LayoutSnapshotStore($this->db))->isAvailable(),
+            'list_tool' => 'template/snapshot-list',
+            'restore_tool' => 'template/snapshot-restore',
+        ];
+        $this->addCheck($checks, 'layout_snapshots', !$yootheme['installed'] || $yootheme['layout_snapshots']['available'], 'The layout snapshot table exists, so Builder writes can be undone.');
         $this->addCheck($checks, 'production_elevation', $environment !== 'production' || !$elevation['active'], 'Production elevation is inactive by default.', $elevation);
 
         $status = $this->overallStatus($checks);
