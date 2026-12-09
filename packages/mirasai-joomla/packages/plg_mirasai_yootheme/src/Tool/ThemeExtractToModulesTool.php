@@ -11,6 +11,8 @@ use Mirasai\Library\Tool\YooThemeLayoutProcessor;
 
 class ThemeExtractToModulesTool extends AbstractTool
 {
+    use StyleLanguagesTrait;
+
     private const MIRASAI_BACKUP_LIMIT = 5;
 
     private YooThemeHelper $yooHelper;
@@ -228,6 +230,23 @@ class ThemeExtractToModulesTool extends AbstractTool
                 'action' => $dryRun ? 'would_create' : 'create',
                 'position' => $position,
             ];
+        }
+
+        // Replacing the theme area changes it for every language that can show this style: refuse unless each of
+        // them gets its module in this call.
+        if ($replaceThemeArea && $this->themeAreaWouldBeReplaced($area, $position, $styleId)) {
+            $uncovered = array_values(array_diff($this->languagesServedByStyle($styleId), $languages));
+
+            if ($uncovered !== []) {
+                return [
+                    'error' => 'This style also shows these published languages. Replacing its ' . $area . ' area would leave them without it. Include them in languages, or pass replace_theme_area=false.',
+                    'code' => 'languages_not_covered',
+                    'languages' => $uncovered,
+                    'area' => $area,
+                    'template_style_id' => $styleId,
+                    'dry_run' => $dryRun,
+                ];
+            }
         }
 
         // 8. If there were conflicts without force, abort and report
@@ -499,6 +518,17 @@ class ThemeExtractToModulesTool extends AbstractTool
         }
 
         return $results;
+    }
+
+    private function themeAreaWouldBeReplaced(string $area, string $position, int $styleId): bool
+    {
+        $params = $this->loadTemplateStyleParams($styleId);
+        $config = isset($params['config']) ? json_decode((string) $params['config'], true) : [];
+        $existing = is_array($config) ? ($config[$area]['content'] ?? null) : null;
+
+        return $existing !== null
+            && !$this->layoutsAreEquivalent($existing, $this->buildModulePositionLayout($position))
+            && !$this->layoutContainsModulePosition($existing);
     }
 
     /**

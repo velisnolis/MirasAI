@@ -34,14 +34,22 @@ mcp_token() {
   cat "$MCP_TOKEN_FILE"
 }
 
+# __LANGS__ in the arguments stands for every published content language (LANGS_JSON): replacing a theme area
+# must cover them all. Modules the tool reports as created are recorded, so cleanup removes only this run's.
 mcp_call() {
   local tool_name="$1"
-  local args_json="$2"
+  local args_json="${2//__LANGS__/${LANGS_JSON}}"
+  local response
 
-  curl -fsS -X POST "http://127.0.0.1:${JOOMLA_HTTP_PORT}/api/v1/mirasai/mcp" \
+  response="$(curl -fsS -X POST "http://127.0.0.1:${JOOMLA_HTTP_PORT}/api/v1/mirasai/mcp" \
     -H 'Content-Type: application/json' \
     -H "X-Joomla-Token: $(mcp_token)" \
-    -d "$(printf '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"%s","arguments":%s},"id":1}' "$tool_name" "$args_json")"
+    -d "$(printf '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"%s","arguments":%s},"id":1}' "$tool_name" "$args_json")")"
+
+  printf '%s' "$response" | jq -r '.result.content[0].text // empty' 2>/dev/null \
+    | jq -r '.modules[]? | select(.action == "created") | .module_id // empty' 2>/dev/null \
+    >> "$RUN_MODULES_FILE" || true
+  printf '%s' "$response"
 }
 
 db_exec() {
@@ -132,9 +140,13 @@ skip_test() {
 
 # Set in main(), once load_env has read .env.
 PREFIX=""
-MODULE_ID_FLOOR=0
+LANGS_JSON="[]"
+# Ids this run created: modules (one per line) and template styles. Cleanup touches nothing else.
+RUN_MODULES_FILE=""
+RUN_STYLE_IDS=""
 ORIGINAL_STYLE_ID=""
-ORIGINAL_PARAMS_HEX=""
+# 'NULL', or 'x' followed by the hex of the params, so that empty params are not mistaken for a missing copy.
+ORIGINAL_PARAMS=""
 
 ensure_languages() {
   # Make sure ca-ES and es-ES content languages exist.
@@ -200,26 +212,50 @@ inject_footer_area() {
   "
 }
 
-# Only modules created after the run started (MODULE_ID_FLOOR): a lab can hold modules from other tests.
-cleanup_mirasai_modules() {
-  db_exec "DELETE mm FROM ${PREFIX}modules_menu mm INNER JOIN ${PREFIX}modules m ON mm.moduleid = m.id WHERE m.id > ${MODULE_ID_FLOOR} AND (m.note LIKE 'mirasai:%' OR m.note = 'Created by MirasAI');" 2>/dev/null || true
-  db_exec "DELETE FROM ${PREFIX}modules WHERE id > ${MODULE_ID_FLOOR} AND (note LIKE 'mirasai:%' OR note = 'Created by MirasAI');" 2>/dev/null || true
+run_module_ids() {
+  sort -un "$RUN_MODULES_FILE" | grep -E '^[0-9]+$' | paste -sd, - || true
 }
 
 cleanup_test_modules() {
-  # Remove both MirasAI modules and test fixture modules
-  cleanup_mirasai_modules
-  db_exec "DELETE mm FROM ${PREFIX}modules_menu mm INNER JOIN ${PREFIX}modules m ON mm.moduleid = m.id WHERE m.id > ${MODULE_ID_FLOOR} AND m.title = 'Test Preexisting Footer';" 2>/dev/null || true
-  db_exec "DELETE FROM ${PREFIX}modules WHERE id > ${MODULE_ID_FLOOR} AND title = 'Test Preexisting Footer';" 2>/dev/null || true
+  local ids
+  ids="$(run_module_ids)"
+
+  if [[ -n "$ids" ]]; then
+    db_exec "DELETE FROM ${PREFIX}modules_menu WHERE moduleid IN (${ids});" \
+      && db_exec "DELETE FROM ${PREFIX}modules WHERE id IN (${ids});" \
+      && : > "$RUN_MODULES_FILE"
+  fi
 }
 
-# The tests overwrite the style's footer and drop its MirasAI backups; put the params back as they were.
+# Puts the style's params back first, then removes what the run created. Fails the run if either fails.
 restore_original_state() {
-  cleanup_test_modules
+  local status=$?
 
-  if [[ -n "${ORIGINAL_STYLE_ID}" && -n "${ORIGINAL_PARAMS_HEX}" ]]; then
-    db_exec "UPDATE ${PREFIX}template_styles SET params = UNHEX('${ORIGINAL_PARAMS_HEX}') WHERE id = ${ORIGINAL_STYLE_ID};" || true
+  if [[ -n "$ORIGINAL_STYLE_ID" && -n "$ORIGINAL_PARAMS" ]]; then
+    local value="NULL"
+    [[ "$ORIGINAL_PARAMS" == "NULL" ]] || value="UNHEX('${ORIGINAL_PARAMS#x}')"
+
+    if ! db_exec "UPDATE ${PREFIX}template_styles SET params = ${value} WHERE id = ${ORIGINAL_STYLE_ID};"; then
+      echo "Could not restore the params of template style ${ORIGINAL_STYLE_ID}." >&2
+      status=1
+    fi
   fi
+
+  if [[ -n "$RUN_STYLE_IDS" ]] && ! db_exec "DELETE FROM ${PREFIX}template_styles WHERE id IN (${RUN_STYLE_IDS#,});"; then
+    echo "Could not remove the template styles this run created: ${RUN_STYLE_IDS#,}." >&2
+    status=1
+  fi
+
+  if [[ -n "$RUN_MODULES_FILE" ]]; then
+    if ! cleanup_test_modules; then
+      echo "Could not remove the modules this run created: $(run_module_ids)." >&2
+      status=1
+    fi
+
+    rm -f "$RUN_MODULES_FILE"
+  fi
+
+  exit "$status"
 }
 
 restore_footer_area() {
@@ -259,7 +295,7 @@ insert_preexisting_module() {
   local position="$1"
   local lang="$2"
 
-  db_exec "INSERT INTO ${PREFIX}modules (title, note, content, ordering, position, published, module, access, showtitle, params, client_id, language) VALUES ('Test Preexisting Footer', 'manual', 'Some content', 0, '${position}', 1, 'mod_custom', 1, 0, '{}', 0, '${lang}');"
+  db_exec "INSERT INTO ${PREFIX}modules (title, note, content, ordering, position, published, module, access, showtitle, params, client_id, language) VALUES ('Test Preexisting Footer', 'manual', 'Some content', 0, '${position}', 1, 'mod_custom', 1, 0, '{}', 0, '${lang}'); SELECT LAST_INSERT_ID();" >> "$RUN_MODULES_FILE"
 }
 
 # ── Test Cases ───────────────────────────────────────────────────────────────
@@ -276,7 +312,7 @@ test_1_single_style_normal() {
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
     "area": "footer", "confirm_guarded_write": true,
-    "languages": ["ca-ES", "es-ES"],
+    "languages": __LANGS__,
     "translations": {
       "es-ES": {
         "root>section[0]>row[0]>column[0]>text[0].content": "© 2026 Sitio de prueba",
@@ -317,16 +353,16 @@ test_2_multiple_styles() {
   restore_footer_area "$style_id"
 
   # Create a second (non-home) YOOtheme style
-  db_exec "INSERT INTO ${PREFIX}template_styles (template, client_id, home, title, params) VALUES ('yootheme', 0, 0, 'YOOtheme Test Clone', '{}');"
   local clone_id
-  clone_id="$(db_exec "SELECT id FROM ${PREFIX}template_styles WHERE title='YOOtheme Test Clone' LIMIT 1;")"
+  clone_id="$(db_exec "INSERT INTO ${PREFIX}template_styles (template, client_id, home, title, params) VALUES ('yootheme', 0, 0, 'YOOtheme Test Clone', '{}'); SELECT LAST_INSERT_ID();")"
   clone_id="${clone_id// /}"
+  RUN_STYLE_IDS="${RUN_STYLE_IDS},${clone_id}"
 
   # Call with explicit template_style_id pointing to the active one
   local response result
   response="$(mcp_call 'theme/extract-to-modules' "{
     \"area\": \"footer\", \"confirm_guarded_write\": true,
-    \"languages\": [\"ca-ES\"],
+    \"languages\": __LANGS__,
     \"template_style_id\": ${style_id}
   }")"
 
@@ -336,12 +372,12 @@ test_2_multiple_styles() {
   assert_json_field "$result" '.template_style_id' "$style_id" || ok=false
 
   # Call without explicit id — should resolve to the active style, not the clone
-  cleanup_mirasai_modules
+  cleanup_test_modules
   restore_footer_area "$style_id"
 
   response="$(mcp_call 'theme/extract-to-modules' '{
     "area": "footer", "confirm_guarded_write": true,
-    "languages": ["ca-ES"]
+    "languages": __LANGS__
   }')"
 
   result="$(extract_result "$response")"
@@ -350,7 +386,7 @@ test_2_multiple_styles() {
   # Call targeting the clone — should fail (no footer area)
   response="$(mcp_call 'theme/extract-to-modules' "{
     \"area\": \"footer\", \"confirm_guarded_write\": true,
-    \"languages\": [\"ca-ES\"],
+    \"languages\": __LANGS__,
     \"template_style_id\": ${clone_id}
   }" 2>&1)" || true
 
@@ -361,7 +397,7 @@ test_2_multiple_styles() {
   [[ -n "$has_error" ]] || ok=false
 
   # Cleanup clone
-  db_exec "DELETE FROM ${PREFIX}template_styles WHERE id=${clone_id};" 2>/dev/null || true
+  db_exec "DELETE FROM ${PREFIX}template_styles WHERE id=${clone_id};" && RUN_STYLE_IDS="${RUN_STYLE_IDS/,${clone_id}/}"
 
   $ok
 }
@@ -381,7 +417,7 @@ test_3_preexisting_module_conflict() {
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
     "area": "footer", "confirm_guarded_write": true,
-    "languages": ["ca-ES"]
+    "languages": __LANGS__
   }' 2>&1)" || true
 
   result="$(extract_result "$response")"
@@ -407,14 +443,14 @@ test_4_idempotent_rerun() {
   # First run: creates modules
   mcp_call 'theme/extract-to-modules' '{
     "area": "footer", "confirm_guarded_write": true,
-    "languages": ["ca-ES", "es-ES"]
+    "languages": __LANGS__
   }' >/dev/null
 
   # Second run: should reuse
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
     "area": "footer", "confirm_guarded_write": true,
-    "languages": ["ca-ES", "es-ES"]
+    "languages": __LANGS__
   }')"
 
   result="$(extract_result "$response")"
@@ -441,7 +477,7 @@ test_5_dry_run() {
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
     "area": "footer",
-    "languages": ["ca-ES", "es-ES"],
+    "languages": __LANGS__,
     "dry_run": true
   }')"
 
@@ -479,6 +515,43 @@ test_6_replace_theme_area_false() {
     && assert_json_field "$result" '.theme_area.status' 'skipped'
 }
 
+test_7_partial_languages_refused() {
+  # Test 7: replacing the area with modules for only some of the languages the style shows is refused
+  local style_id
+  style_id="$(get_active_style_id)"
+  [[ -n "$style_id" ]] || { echo "  No active YOOtheme style found"; return 1; }
+
+  if [[ "$(printf '%s' "$LANGS_JSON" | jq 'length')" -lt 2 ]]; then
+    echo "  Needs at least two published content languages"
+    return 1
+  fi
+
+  cleanup_test_modules
+  restore_footer_area "$style_id"
+
+  # The tool requires the source language; a dry run over every language reports it.
+  local language params_before params_after
+  language="$(extract_result "$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "dry_run": true, "languages": __LANGS__
+  }')" | jq -r '.source_language // empty')"
+  [[ -n "$language" ]] || { echo "  The dry run did not report a source language"; return 1; }
+
+  params_before="$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+
+  local response result
+  response="$(mcp_call 'theme/extract-to-modules' "{
+    \"area\": \"footer\", \"confirm_guarded_write\": true,
+    \"languages\": [\"${language}\"]
+  }")"
+
+  result="$(extract_result "$response")"
+  params_after="$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+
+  assert_json_field "$result" '.code' 'languages_not_covered' \
+    && [[ -z "$(run_module_ids)" ]] \
+    && [[ "$params_before" == "$params_after" ]]
+}
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -508,14 +581,21 @@ main() {
   echo "Active template_style id: ${style_id}"
   echo ""
 
-  MODULE_ID_FLOOR="$(db_exec "SELECT COALESCE(MAX(id), 0) FROM ${PREFIX}modules;")"
-  MODULE_ID_FLOOR="${MODULE_ID_FLOOR// /}"
+  RUN_MODULES_FILE="$(mktemp)"
+  ORIGINAL_PARAMS="$(db_exec "SELECT IF(params IS NULL, 'NULL', CONCAT('x', HEX(params))) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+  ORIGINAL_PARAMS="${ORIGINAL_PARAMS// /}"
+
+  if [[ -z "$ORIGINAL_PARAMS" ]]; then
+    echo "Could not read the params of template style ${style_id}; nothing was changed." >&2
+    exit 1
+  fi
+
   ORIGINAL_STYLE_ID="$style_id"
-  ORIGINAL_PARAMS_HEX="$(db_exec "SELECT HEX(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
-  ORIGINAL_PARAMS_HEX="${ORIGINAL_PARAMS_HEX// /}"
   trap restore_original_state EXIT
 
   ensure_languages
+  LANGS_JSON="$(db_exec "SELECT lang_code FROM ${PREFIX}languages WHERE published = 1 ORDER BY ordering, lang_id;" | jq -R . | jq -sc .)"
+  echo "Published content languages: ${LANGS_JSON}"
 
   run_test "1. Single style — normal extraction"          test_1_single_style_normal
   run_test "2. Multiple styles — explicit style_id"       test_2_multiple_styles
@@ -523,6 +603,7 @@ main() {
   run_test "4. Idempotent re-run — module reuse"          test_4_idempotent_rerun
   run_test "5. dry_run — no mutations"                    test_5_dry_run
   run_test "6. replace_theme_area=false — modules only"   test_6_replace_theme_area_false
+  run_test "7. Partial languages — replacement refused"   test_7_partial_languages_refused
 
   # The EXIT trap removes this run's modules and puts the style's params back.
 
