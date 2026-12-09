@@ -96,10 +96,11 @@ final class SnapshotFakeWpdb
             return array_key_exists($name, $GLOBALS['test_options']) ? self::stored($GLOBALS['test_options'][$name]) : null;
         }
 
+        // As wpdb does, an empty value comes back as null.
         if (str_contains($sql, "FROM {$this->posts} ")) {
             $post = $GLOBALS['test_posts'][(int) $args[0]] ?? null;
 
-            return $post === null ? null : (string) $post->post_content;
+            return $post === null || (string) $post->post_content === '' ? null : (string) $post->post_content;
         }
 
         $rows = $this->select($sql, $args);
@@ -132,6 +133,12 @@ final class SnapshotFakeWpdb
     public function get_row(string|SnapshotFakeSql $query, string $output = ARRAY_A): ?array
     {
         [$sql, $args] = $this->unpack($query);
+
+        if (str_contains($sql, "FROM {$this->posts} ")) {
+            $post = $GLOBALS['test_posts'][(int) $args[0]] ?? null;
+
+            return $post === null ? null : ['post_content' => (string) $post->post_content, 'post_modified_gmt' => (string) ($post->post_modified_gmt ?? '')];
+        }
 
         return $this->select($sql, $args)[0] ?? null;
     }

@@ -545,6 +545,15 @@ namespace {
     check('and a retry with a fresh restore_etag still finds that snapshot and restores it', [$retry['code'] ?? null, $retry['restored'] ?? null], [null, true]);
     check('the layout is the oldest one', $helper->resolveTarget(['key' => 'tpl9'])['layout'] ?? null, page('v0'));
 
+    echo "\n=== a page with its layout in meta and an empty post_content ===\n";
+
+    $db = freshTable();
+    $GLOBALS['test_posts'][31] = (object) ['ID' => 31, 'post_title' => 'Meta only', 'post_type' => 'page', 'post_status' => 'publish', 'post_content' => ''];
+    $GLOBALS['test_meta'][31] = ['yootheme_page' => json_encode(page('Meta only'))];
+    $write = updateText(['post_id' => 31], (string) $helper->resolveTarget(['post_id' => 31])['etag'], 'Changed');
+    $done = restore($write['snapshot_id'], (string) snapshotsFor(['post_id' => 31])[0]['restore_etag'], false);
+    check('a page with an empty post_content restores', [$done['code'] ?? null, $done['restored'] ?? null], [null, true]);
+
     echo "\n=== post meta: byte for byte ===\n";
 
     $db = freshTable();

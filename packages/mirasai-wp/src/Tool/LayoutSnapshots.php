@@ -247,7 +247,7 @@ final class LayoutSnapshots
 
             if (!$this->cacheMatchesStored($storage, $targetId, $rows)) {
                 return [
-                    'error' => 'The target was saved by another request after this one read it. Nothing was written. Run the dry run again for a fresh restore_etag.',
+                    'error' => 'The target was saved by another request after this one read it. Nothing was written. Run the dry run again for a fresh restore_etag. If this keeps happening, a plugin changes the value WordPress returns for it, and the restore cannot check it here.',
                     'code' => 'stale_etag',
                 ];
             }
@@ -486,8 +486,9 @@ final class LayoutSnapshots
     }
 
     /**
-     * The rows that hold the target, as the database stores them: the option value, or post_content and the post's
-     * layout meta rows (meta_id, meta_key, meta_value) in meta_id order.
+     * The rows that hold the target, as the database stores them: the option value, or the post's post_content and
+     * post_modified_gmt (wp_update_post() saves every field of the post, so a newer save of any of them counts) and
+     * its layout meta rows (meta_id, meta_key, meta_value) in meta_id order.
      *
      * @return array<string, mixed>
      */
@@ -511,7 +512,8 @@ final class LayoutSnapshots
         ));
 
         return [
-            'post_content' => $wpdb->get_var($wpdb->prepare("SELECT post_content FROM {$wpdb->posts} WHERE ID = %d", (int) $targetId)),
+            // get_row(), not get_var(): get_var() answers null for an empty post_content too.
+            'post' => $wpdb->get_row($wpdb->prepare("SELECT post_content, post_modified_gmt FROM {$wpdb->posts} WHERE ID = %d", (int) $targetId), ARRAY_A),
             // No layout meta key holds a colon, so the first two split off the id and the key.
             'meta' => array_map(static fn (string $row): array => explode(':', $row, 3), $meta),
         ];
@@ -535,11 +537,12 @@ final class LayoutSnapshots
 
         $post = get_post((int) $targetId);
 
-        if ($post === null || $rows['post_content'] === null) {
-            return $post === null && $rows['post_content'] === null;
+        if ($post === null || $rows['post'] === null) {
+            return $post === null && $rows['post'] === null;
         }
 
-        if ((string) $post->post_content !== $rows['post_content']) {
+        if ((string) $post->post_content !== (string) $rows['post']['post_content']
+            || (string) ($post->post_modified_gmt ?? '') !== (string) $rows['post']['post_modified_gmt']) {
             return false;
         }
 

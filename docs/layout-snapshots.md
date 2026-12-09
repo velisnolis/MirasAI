@@ -119,8 +119,10 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
   complements de memòria cau persistent no es comporten tots igual en buidar-la
   (n'hi ha que no declaren `flush_runtime` i n'hi ha que hi fan `FLUSHDB`). Per
   això, la primera comprovació desa també una empremta de les files tal com són
-  a la base de dades, llegides amb `$wpdb` (l'opció, o `post_content` i les
-  metes de layout de l'entrada), i `begin()` la torna a llegir i la compara. A
+  a la base de dades, llegides amb `$wpdb` (l'opció, o `post_content`,
+  `post_modified_gmt` i les metes de layout de l'entrada; `wp_update_post()`
+  torna a desar tots els camps de l'entrada, i la data de modificació delata
+  un desament de qualsevol d'ells), i `begin()` la torna a llegir i la compara. A
   més, `begin()` comprova que la còpia que la petició té a la memòria cau
   (`get_option()`, `get_post()`, `get_post_meta()`) coincideix amb aquestes
   files: l'ETag, la còpia d'abans i l'escriptura llegeixen aquesta còpia, i un
