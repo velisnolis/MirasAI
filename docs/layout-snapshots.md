@@ -401,6 +401,18 @@ a la mateixa branca: la còpia s'afegeix als mateixos `params` que es desen.
   escriptura sense canvis (`update_option()` torna `false`), actualització del
   paquet sobre una instal·lació sense la taula, i desinstal·lació.
 
+## Limitacions conegudes
+
+Totes dues depenen de referències de PHP dins d'un valor serialitzat de
+WordPress, que ni YOOtheme ni WordPress no escriuen; només hi poden arribar per
+una migració o un codi propi.
+
+- Una meta serialitzada amb una referència circular pot esgotar la memòria de
+  PHP quan se'n calcula el `restore_etag`.
+- Si el `content` d'un widget i un altre camp del mateix registre comparteixen
+  una referència, la còpia només veu `content` i la restauració pot canviar
+  tots dos camps.
+
 ## v2: eines de contingut
 
 Fora de la v1, amb disseny propi, perquè la segona revisió hi va trobar
