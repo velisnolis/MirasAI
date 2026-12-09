@@ -131,8 +131,9 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
 - **Rebutja:** una còpia que no té exactament els camps del seu `kind`, amb
   `exists` booleà, cap valor si el camp no existia i un text on la columna és
   de text (`post_content`, l'article i el mòdul de Joomla): `snapshot_unreadable`,
-  abans de tocar res. Un valor d'opció, de meta o de plantilla es restaura tal
-  com es va capturar, sigui del tipus que sigui (també `null`), una revisió de WordPress (`revision_not_writable`), una còpia vençuda (`snapshot_expired`), un destí que no existeix
+  abans de tocar res. Un valor d'opció o de plantilla es restaura tal com es va
+  capturar, sigui del tipus que sigui (també `null`); el d'una meta ha de ser
+  un text o un array (vegeu el pas 2 de l'escriptura). També rebutja una revisió de WordPress (`revision_not_writable`), una còpia vençuda (`snapshot_expired`), un destí que no existeix
   (`target_not_found`), un `if_match` que no és el `restore_etag` actual
   (`stale_etag`) i, a WordPress, una entrada on el suport de la còpia no
   tornaria a ser l'actiu després de restaurar (`storage_changed`). La regla
@@ -185,7 +186,10 @@ No hi ha `snapshot-read` a la v1.
    previsualització en diu `target_has_layout: false` pel layout descodificat). A WordPress, una
    revisió es rebutja aquí (`revision_not_writable`): `update_post_meta()` desa
    la meta d'una revisió a l'entrada mare, i l'escriptura canviaria la pàgina
-   publicada, no el destí de la còpia.
+   publicada, no el destí de la còpia. També es rebutja (`snapshot_failed`)
+   una meta que no és ni un text ni un array (un enter o un booleà
+   serialitzats): `update_post_meta()` la tornaria com a text i la còpia no
+   podria posar-la tal com era.
 3. **S'insereix la còpia** amb `outcome = pending`. Si no es pot inserir,
    l'eina no escriu i torna `snapshot_failed` amb el motiu.
 4. S'escriu el destí.
@@ -210,6 +214,8 @@ No hi ha `snapshot-read` a la v1.
      de canviar el layout, el layout llegit és diferent de l'anterior. Si un
      filtre ha tret el comentari del Builder, o el lector ja no troba layout,
      `outcome = uncertain` i `write_not_persisted`;
+   - si el lector ja no troba layout al destí, mai no és `written`, encara que
+     el layout que es volia desar fos el mateix que el de la còpia;
    - quan és `written`, `etag_after` és l'ETag del lector sobre el que s'ha
      desat, i la resposta de l'eina torna **aquest mateix valor** a
      `new_etag`, perquè el següent `if_match` encadenat coincideixi. Avui
@@ -278,11 +284,12 @@ genera un `ADD COLUMN`.
   codifica amb `JSON_PRESERVE_ZERO_FRACTION` i, abans d'inserir-lo, es
   comprova que es descodifica exactament igual: un valor que el JSON no pot
   guardar tal qual (un objecte dins d'una meta desada com a array) torna
-  `snapshot_failed` i l'escriptura no es fa. El JSON canònic de `restore_etag`
-  i de les comparacions també distingeix `1.0` d'`1`, i els escriptors de layouts
-  dels dos hosts (plantilles, widgets, meta, comentari, article, mòdul) desen
-  amb la mateixa opció, perquè una restauració es rellegeixi tal com és a la
-  còpia. Els ETags de lectura no canvien de fórmula.
+  `snapshot_failed` i l'escriptura no es fa. Així una meta serialitzada torna
+  exactament com era. El JSON canònic de `restore_etag` i de les comparacions,
+  en canvi, no fa servir aquesta opció: `1.0` i `1` hi donen el mateix text,
+  com als escriptors de layouts dels dos hosts (i al Builder), que desen `1.0`
+  com a `1`. Els escriptors, el `preview_token` i els ETags de lectura no
+  canvien.
 - `created_at`: sempre UTC, escrit i comparat des de PHP.
 - Les claus són ASCII binari: l'índex `target` fa 120 bytes i dues claus que
   PHP distingeix per majúscules no es barregen. Si un `target_id` no és ASCII o
@@ -348,8 +355,12 @@ a la mateixa branca: la còpia s'afegeix als mateixos `params` que es desen.
 - `docker/test-joomla-layout-snapshots-live.php`: el mateix a Joomla, sobre un
   web de proves amb el paquet instal·lat (no hi ha arnès de Joomla amb stubs):
   camps vàlids, valors exactes, ETags de lectura, què compta com a escrit,
-  `abandon()` i la retenció. Crea i esborra les seves fixtures i deixa el
-  `custom_data` igual byte a byte. Fora de `npm test`, perquè necessita Joomla.
+  `abandon()` i la retenció. Tot el que escriu (fixtures, còpies i les purgues
+  de retenció) va dins d'una transacció que sempre es desfà, i al final
+  comprova que el `custom_data` és igual byte a byte, que no queda cap fixture
+  i que la taula de còpies té les mateixes files. Necessita les taules en
+  InnoDB (si no, no s'executa) i, mentre dura, bloqueja les files que escriu.
+  Fora de `npm test`, perquè necessita Joomla.
 - `docker/test-mcp-schema.php`: esquema de les dues eines a Joomla; i el mateix
   contracte de resposta als dos hosts (les classes no han de ser idèntiques).
 - Webs de proves, per a cada `kind` (plantilla i widget; entrada amb meta i amb

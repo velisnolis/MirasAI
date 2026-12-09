@@ -290,7 +290,7 @@ namespace {
 
     check('canonical sorts object keys at every depth', LayoutSnapshotMath::canonical(['b' => 1, 'a' => ['d' => 1, 'c' => 2]]), '{"a":{"c":2,"d":1},"b":1}');
     check('canonical keeps list order', LayoutSnapshotMath::canonical([3, 1, 2]), '[3,1,2]');
-    check('canonical keeps 1.0 apart from 1', LayoutSnapshotMath::canonical([1.0]) === LayoutSnapshotMath::canonical([1]), false);
+    check('canonical gives 1.0 and 1 the same text, as the JSON writers store them', LayoutSnapshotMath::canonical([1.0]) === LayoutSnapshotMath::canonical([1]), true);
     check(
         'restore_etag does not depend on key order',
         LayoutSnapshotMath::restoreEtag('widget', ['content' => ['value' => 'x', 'exists' => true]]),
@@ -560,21 +560,28 @@ namespace {
     $nullDone = restore($nullId, $current, false);
     check('and it restores', [$nullDone['restored'] ?? $nullDone['code'] ?? null, array_key_exists('content', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']), $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content']], [true, true, null]);
 
-    // The writers keep 1.0 too, so a restore reads back what the snapshot holds.
+    // The JSON writers store 1.0 as 1, as they always have; a restore of such a layout still reads back as restored.
     $db = freshTable();
     $floatLayout = page('Float');
     $floatLayout['children'][0]['props']['opacity'] = 1.0;
     $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => ['tplf' => ['name' => 'Float', 'type' => 'single-post', 'layout' => $floatLayout]]], JSON_PRESERVE_ZERO_FRACTION);
     $read = $helper->resolveTarget(['key' => 'tplf']);
     $write = updateText(['key' => 'tplf'], $read['etag'], 'Float change');
-    check('a template write keeps 1.0 in the option', str_contains($GLOBALS['test_options']['yootheme'], '"opacity":1.0'), true);
+    check('a template write stores 1.0 as before, so etags and preview tokens do not change', [$write['code'] ?? null, preg_match('/"opacity":1[,}]/', $GLOBALS['test_options']['yootheme']) === 1], [null, true]);
     $done = restore($write['snapshot_id'], (string) snapshotsFor(['key' => 'tplf'])[0]['restore_etag'], false);
-    check('and the template restore reads back as written', [$done['restored'] ?? $done['code'] ?? null, json_decode($GLOBALS['test_options']['yootheme'], true)['templates']['tplf']['layout'] === $floatLayout], [true, true]);
+    check('and the template restore of a layout with 1.0 is restored', [$done['restored'] ?? $done['code'] ?? null, json_decode($GLOBALS['test_options']['yootheme'], true)['templates']['tplf']['layout'] == $floatLayout], [true, true]);
     $floatWidget = json_encode($floatLayout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
     $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $floatWidget;
     $read = $helper->resolveTarget(['widget_id' => 'builderwidget-2']);
     $write = updateText(['widget_id' => 'builderwidget-2'], $read['etag'], 'Float widget');
-    check('a widget write keeps 1.0 too', [$write['code'] ?? null, str_contains($GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], '"opacity":1.0')], [null, true]);
+    check('a widget write of a layout with 1.0 is written', [$write['code'] ?? null, $db->rows[$write['snapshot_id'] ?? 0]['outcome'] ?? null], [null, 'written']);
+
+    // Post meta other than text or an array comes back from WordPress as text: never snapshot it.
+    $db = freshTable();
+    $GLOBALS['test_posts'][22] = (object) ['ID' => 22, 'post_title' => 'Scalar', 'post_type' => 'page', 'post_status' => 'publish', 'post_content' => ''];
+    $GLOBALS['test_meta'][22] = ['yootheme_page' => 7];
+    check('a scalar meta value is not a readable snapshot', LayoutSnapshots::validFields('post', 'post_meta', ['yootheme_page' => ['exists' => true, 'value' => 7]]), false);
+    check('and is not snapshotted, so nothing is written over it', [(new LayoutSnapshots())->begin('post', '22', 't', 'yootheme_page')['code'] ?? null, count($db->rows), $GLOBALS['test_meta'][22]['yootheme_page']], ['snapshot_failed', 0, 7]);
 
     // A failed write still purges: retention holds on the exception path.
     $db = freshTable();

@@ -222,13 +222,12 @@ final class LayoutSnapshots
         $changeExpected = $before === null || LayoutSnapshotMath::canonical($before) !== LayoutSnapshotMath::canonical($intendedLayout);
         $after = $this->capture($begun['storage'], $begun['target_id']);
         $etag = $this->readEtag($begun['storage'], $begun['target_id']);
-        $written = $recordWritten && $after !== null && $etag !== null;
+        // A template keeps its record etag without a layout: a layout write must leave one that reads.
+        $now = $after === null ? null : $this->decodeLayout($after['kind'], $after['fields']);
+        $written = $recordWritten && $after !== null && $etag !== null && $now !== null;
 
         if ($written && $changeExpected) {
-            $now = $this->decodeLayout($after['kind'], $after['fields']);
-
-            if ($now === null
-                || LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'])
+            if (LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'])
                 || ($before !== null && LayoutSnapshotMath::canonical($before) === LayoutSnapshotMath::canonical($now))
             ) {
                 $written = false;

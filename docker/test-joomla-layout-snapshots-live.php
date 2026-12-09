@@ -4,9 +4,10 @@
  * site's own database, with the MirasAI package installed. docker/test-layout-snapshots.php covers WordPress with
  * stubs; Joomla has no such harness, so this runs on a test site instead.
  *
- * It adds one article, two YOOtheme Builder modules and one template, and removes them at the end, with every
- * snapshot row it made. The YOOtheme custom_data is put back byte for byte. Use a test site: for the length of
- * the run the template list holds one more template.
+ * Everything it writes (an article, three modules, two templates, snapshot rows, and the retention purges those
+ * writes run) happens inside one database transaction that is always rolled back, so it leaves nothing behind
+ * and removes nothing that was there. It needs the tables it touches on InnoDB and refuses to run otherwise.
+ * While it runs (a few seconds) the rows it writes are locked; use a test site.
  *
  * Run as the site's user, with the PHP CLI the site uses:
  *   php docker/test-joomla-layout-snapshots-live.php /path/to/joomla
@@ -122,11 +123,23 @@ if (!$store->isAvailable()) {
     exit(2);
 }
 
+$tables = array_map(static fn (string $table): string => str_replace('#__', $db->getPrefix(), $table), ['#__content', '#__modules', '#__extensions', '#__mirasai_layout_snapshots']);
+$engines = $db->setQuery(
+    'SELECT table_name, engine FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('
+    . implode(', ', array_map([$db, 'quote'], $tables)) . ')'
+)->loadAssocList();
+
+if (count($engines) !== count($tables) || array_filter($engines, static fn (array $row): bool => strcasecmp((string) array_values($row)[1], 'InnoDB') !== 0) !== []) {
+    fwrite(STDERR, "Every table this test writes must be InnoDB, so its transaction can be rolled back.\n");
+    exit(2);
+}
+
 $tricky = '<p class="lead">Price: $10 at C:\\dir</p>' . "\n" . '<a href="x">"quoted"</a>';
 $json = json_encode(page($tricky), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 $customData = scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'");
-$firstSnapshot = (int) scalar('SELECT COALESCE(MAX(id), 0) FROM #__mirasai_layout_snapshots') + 1;
+$snapshotRows = scalar('SELECT COUNT(*) FROM #__mirasai_layout_snapshots');
 $articleId = $rawModule = $commentModule = $otherModule = 0;
+$db->transactionStart();
 
 try {
     $articleId = cloneRow('#__content', [
@@ -169,7 +182,7 @@ try {
     echo "\n=== exact values ===\n";
 
     check('a payload JSON cannot keep exactly is refused', $store->insert('template', 'x', 'template', 'test', null, null, ['fields' => ['layout' => ['exists' => true, 'value' => ['o' => new stdClass()]]]])['code'] ?? null, 'snapshot_failed');
-    check('custom_data keeps 1.0 on write', str_contains((string) scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), '"opacity":1.0'), true);
+    check('the template writer stores 1.0 as 1, as it always has', preg_match('/"opacity":1[,}]/', (string) scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'")), 1);
 
     $begun = $snapshots->begin('template', 'mirasaisnaptest', 'test');
     $changed = $helper->loadTemplates();
@@ -179,7 +192,7 @@ try {
     check('a template write is written', $check['written'], true);
     $current = $snapshots->capture('template', 'mirasaisnaptest');
     $done = restoreTool(['snapshot_id' => $begun['snapshot_id'], 'if_match' => LayoutSnapshotMath::restoreEtag('template', $current['fields']), 'confirm_guarded_write' => true]);
-    check('its restore reads back with 1.0 still a float', [$done['restored'] ?? $done['code'] ?? null, $helper->loadTemplates()['mirasaisnaptest']['layout'] === $floatLayout], [true, true]);
+    check('its restore is restored, 1 and 1.0 being the same value', [$done['restored'] ?? $done['code'] ?? null, $helper->loadTemplates()['mirasaisnaptest']['layout'] == $floatLayout], [true, true]);
 
     echo "\n=== read etags ===\n";
 
@@ -216,6 +229,13 @@ try {
     $check = $snapshots->finishWrite($begun, page('Landed'), [], false);
     check('a landed layout with the rest of the record not as written is uncertain', [$check['written'], $store->get($begun['snapshot_id'], true)['outcome'] ?? null], [false, 'uncertain']);
 
+    $begun = $snapshots->begin('template', 'mirasaisnaptest', 'test');
+    $gone = $helper->loadTemplates();
+    $sameLayout = $helper->getTemplateLayout($gone['mirasaisnaptest']);
+    unset($gone['mirasaisnaptest']['layout']);
+    $helper->writeTemplates($gone);
+    check('a template left without its layout is not written, even when the same layout was intended', $snapshots->finishWrite($begun, $sameLayout)['written'], false);
+
     echo "\n=== failures and retention ===\n";
 
     for ($i = 0; $i < LayoutSnapshotMath::MAX_PER_TARGET; $i++) {
@@ -230,13 +250,14 @@ try {
     $failed++;
     echo '[FAIL] exception: ' . $exception->getMessage() . ' at ' . $exception->getFile() . ':' . $exception->getLine() . "\n";
 } finally {
-    $sql = static fn (string $query) => $db->setQuery(str_replace('#__', $db->getPrefix(), $query))->execute();
-    $sql('UPDATE #__extensions SET custom_data = ' . $db->quote((string) $customData) . " WHERE element = 'yootheme' AND folder = 'system'");
-    $sql("DELETE FROM #__content WHERE id = {$articleId} AND title = 'MirasAI snapshot test'");
-    $sql("DELETE FROM #__modules WHERE id IN ({$rawModule}, {$commentModule}, {$otherModule}) AND title LIKE 'MirasAI snapshot test%'");
-    $sql("DELETE FROM #__mirasai_layout_snapshots WHERE id >= {$firstSnapshot}");
+    $db->transactionRollback();
     $helper->invalidateBuilderCache();
-    check('custom_data is back byte for byte', scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), $customData);
+    check('after the rollback custom_data is as it was, byte for byte', scalar("SELECT custom_data FROM #__extensions WHERE element = 'yootheme' AND folder = 'system'"), $customData);
+    check('no fixture is left', [
+        (int) scalar('SELECT COUNT(*) FROM #__content WHERE id = ' . (int) $articleId),
+        (int) scalar('SELECT COUNT(*) FROM #__modules WHERE id IN (' . (int) $rawModule . ', ' . (int) $commentModule . ', ' . (int) $otherModule . ')'),
+    ], [0, 0]);
+    check('and the snapshot table holds the rows it held', scalar('SELECT COUNT(*) FROM #__mirasai_layout_snapshots'), $snapshotRows);
 }
 
 echo "\n{$passed} passed, {$failed} failed\n";

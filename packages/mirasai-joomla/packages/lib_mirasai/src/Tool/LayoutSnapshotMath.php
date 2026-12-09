@@ -30,14 +30,15 @@ final class LayoutSnapshotMath
     public const OUTCOME_UNCERTAIN = 'uncertain';
 
     /**
-     * JSON with the keys of every object sorted, so the same value always gives the same text. 1.0 and 1 stay
-     * apart: a restore that turns one into the other has not restored the value.
+     * JSON with the keys of every object sorted, so the same value always gives the same text. 1.0 and 1 give the
+     * same text, as every JSON layout writer of both hosts (and YOOtheme's own) stores them: comparing them apart
+     * would call a faithful JSON write a failure. The snapshot payload itself keeps the exact value.
      *
      * @param mixed $value
      */
     public static function canonical($value): string
     {
-        $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return is_string($encoded) ? $encoded : '';
     }

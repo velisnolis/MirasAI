@@ -151,10 +151,11 @@ final class LayoutSnapshots
     }
 
     /**
-     * Whether a snapshot's fields are exactly what its kind holds: the field names, an exists flag, no value for an
-     * absent field, and a string where the storage is a text column (post_content). An option or meta value is
-     * restored as it was captured, whatever its type: capture() took it as is and the store refused anything JSON
-     * cannot keep exactly. Anything else is unreadable and nothing is written.
+     * Whether a snapshot's fields are exactly what its kind holds and what its writer puts back as it is: the field
+     * names, an exists flag, no value for an absent field, a string for post_content, and text or an array for post
+     * meta (update_post_meta() stores any other scalar as text). An option value is restored as it was captured,
+     * whatever its type, and the store refused anything JSON cannot keep exactly. Used before a restore and on
+     * capture, so a snapshot that could not be put back is never taken.
      *
      * @param array<mixed> $fields
      */
@@ -179,6 +180,10 @@ final class LayoutSnapshots
             }
 
             if (!$field['exists'] && $field['value'] !== null) {
+                return false;
+            }
+
+            if ($kind === 'post_meta' && $field['exists'] && !is_string($field['value']) && !is_array($field['value'])) {
                 return false;
             }
         }
@@ -219,6 +224,13 @@ final class LayoutSnapshots
 
         if ($captured === null) {
             return ['error' => "The {$storage} {$targetId} to snapshot was not found.", 'code' => 'target_not_found'];
+        }
+
+        if (!self::validFields($storage, $captured['kind'], $captured['fields'])) {
+            return [
+                'error' => "The {$storage} {$targetId} holds a value its snapshot could not put back as it is (post meta that is neither text nor an array comes back from WordPress as text), so the write was not made.",
+                'code' => 'snapshot_failed',
+            ];
         }
 
         $rest = isset($captured['record'], $captured['layout_field'])

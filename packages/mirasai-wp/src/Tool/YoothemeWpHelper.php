@@ -61,7 +61,7 @@ class YoothemeWpHelper
     {
         // YOOtheme's WordPress Storage passes this option to Storage::addJson(),
         // so the database value must remain a JSON string, not a PHP array.
-        $encoded = wp_json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $encoded = wp_json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         update_option('yootheme', is_string($encoded) ? $encoded : '{}', false);
 
         return $this->invalidateBuilderCache();
@@ -326,7 +326,7 @@ class YoothemeWpHelper
      */
     public function setWidgetLayout(array &$widget, array $layout): void
     {
-        $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $widget['content'] = is_string($encoded) ? $encoded : '{}';
     }
 
@@ -399,7 +399,7 @@ class YoothemeWpHelper
                 ];
             }
 
-            $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+            $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             $comment = '<!-- ' . (is_string($encoded) ? $encoded : '{}') . ' -->';
             $fallback = $this->renderFallbackContent($layout);
 
@@ -489,7 +489,7 @@ class YoothemeWpHelper
      */
     public function createPostLayout(int $postId, array $layout): array
     {
-        $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $result = is_string($encoded)
             ? wp_update_post(wp_slash(['ID' => $postId, 'post_content' => '<!-- ' . $encoded . ' -->']), true)
             : 0;
@@ -577,7 +577,7 @@ class YoothemeWpHelper
             return $layout;
         }
 
-        $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+        $encoded = wp_json_encode($layout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return is_string($encoded) ? $encoded : '{}';
     }
