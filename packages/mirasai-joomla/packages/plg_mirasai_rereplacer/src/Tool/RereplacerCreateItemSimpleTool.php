@@ -62,10 +62,6 @@ class RereplacerCreateItemSimpleTool extends AbstractRereplacerTool
                     'type' => 'integer',
                     'description' => 'Optional existing Conditions set to attach.',
                 ],
-                'confirm_guarded_write' => [
-                    'type' => 'boolean',
-                    'description' => 'Required true: this tool has no dry run and writes when called.',
-                ],
             ],
             'required' => ['name', 'search', 'replace'],
         ];

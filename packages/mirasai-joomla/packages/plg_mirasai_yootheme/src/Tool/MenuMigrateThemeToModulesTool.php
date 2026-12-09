@@ -185,6 +185,20 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
             }
         }
 
+        // Clearing a theme assignment changes the menu of every language this style serves, not only the ones
+        // migrated here: refuse unless each of them gets its module in this call.
+        if (array_filter($themeAssignments, static fn (string $menu): bool => $menu !== '') !== []) {
+            $uncovered = array_values(array_diff($this->languagesServedByStyle($styleId), $languages));
+
+            if ($uncovered !== []) {
+                $conflicts[] = [
+                    'type' => 'languages_not_covered',
+                    'languages' => $uncovered,
+                    'reason' => 'This style also serves these published languages. Clearing its theme menu assignment would leave them without a menu. Include them in languages.',
+                ];
+            }
+        }
+
         $themeAssignmentResult = $this->buildThemeAssignmentResult($themeAssignments, $dryRun);
 
         if ($conflicts !== []) {
@@ -693,6 +707,46 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
         }
 
         return $map;
+    }
+
+    /**
+     * The published languages that show this style: its own language when it is that language's home style,
+     * otherwise every published language without a home style of its own. A style that is home for no language
+     * (assigned to menu items only) counts as serving all of them, which errs on the side of refusing.
+     *
+     * @return list<string>
+     */
+    private function languagesServedByStyle(int $styleId): array
+    {
+        $published = array_keys($this->getPublishedLanguageTitleMap());
+        $query = $this->db->getQuery(true)
+            ->select([$this->db->quoteName('id'), $this->db->quoteName('home')])
+            ->from($this->db->quoteName('#__template_styles'))
+            ->where('client_id = 0');
+        $languageHomes = [];
+        $own = null;
+
+        foreach ($this->db->setQuery($query)->loadAssocList() as $row) {
+            $home = (string) ($row['home'] ?? '0');
+
+            if ((int) $row['id'] === $styleId) {
+                $own = $home;
+            }
+
+            if ($home !== '0' && $home !== '1') {
+                $languageHomes[$home] = true;
+            }
+        }
+
+        if ($own !== null && $own !== '0' && $own !== '1') {
+            return in_array($own, $published, true) ? [$own] : [];
+        }
+
+        if ($own === '1') {
+            return array_values(array_filter($published, static fn (string $lang): bool => !isset($languageHomes[$lang])));
+        }
+
+        return $published;
     }
 
     /**

@@ -41,10 +41,6 @@ class RereplacerUpdateItemSimpleTool extends AbstractRereplacerTool
                     'type' => 'integer',
                     'description' => 'Optional replacement Conditions set. If omitted, the current linked condition is kept.',
                 ],
-                'confirm_guarded_write' => [
-                    'type' => 'boolean',
-                    'description' => 'Required true: this tool has no dry run and writes when called.',
-                ],
             ],
             'required' => ['id'],
         ];

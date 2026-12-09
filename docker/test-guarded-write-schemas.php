@@ -7,8 +7,12 @@
  * therefore never apply anything over MCP: theme/extract-to-modules and menu/migrate-theme-to-modules were in
  * that state on Joomla from 0.7.0 to 0.17.0.
  *
- * Every tool class of both hosts is loaded and asked for its permissions and schema, so a new tool is covered
- * without being listed here.
+ * Every class file in the tool directories of both hosts is loaded and asked for its permissions and schema, so
+ * a new tool is covered without being listed here, whatever its file is called. Each directory must yield
+ * guarded_write tools, so the scan cannot pass by finding nothing.
+ *
+ * KNOWN_BLOCKED lists the guarded tools that stay unreachable on purpose, with the reason. It must match exactly:
+ * a tool fixed later has to leave the list, and a new blocked tool fails until it is listed.
  *
  * Run from the repo root:
  *   php docker/test-guarded-write-schemas.php
@@ -22,6 +26,7 @@ $namespaces = [
     'Mirasai\\Library\\' => $packages . '/mirasai-joomla/packages/lib_mirasai/src/',
     'Mirasai\\Plugin\\Mirasai\\Yootheme\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_yootheme/src/',
     'Mirasai\\Plugin\\Mirasai\\Rereplacer\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_rereplacer/src/',
+    'Mirasai\\Plugin\\Mirasai\\Example\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_example/src/',
 ];
 
 spl_autoload_register(static function (string $class) use ($namespaces): void {
@@ -43,6 +48,20 @@ $toolDirectories = [
     'Mirasai\\Library\\Tool\\' => $packages . '/mirasai-joomla/packages/lib_mirasai/src/Tool',
     'Mirasai\\Plugin\\Mirasai\\Yootheme\\Tool\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool',
     'Mirasai\\Plugin\\Mirasai\\Rereplacer\\Tool\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_rereplacer/src/Tool',
+    'Mirasai\\Plugin\\Mirasai\\Example\\Tool\\' => $packages . '/mirasai-joomla/packages/plg_mirasai_example/src/Tool',
+];
+
+// The example plugin is a template for new providers and has no write tool.
+const NO_GUARDED_TOOLS = ['Mirasai\\Plugin\\Mirasai\\Example\\Tool\\'];
+
+// Unreachable since 0.7.0. Reaching them needs fixes first: publish-item can publish a PHP or regex rule that the
+// admin left unpublished, without elevation; attach-condition and update-item-simple rebuild params from defaults
+// and drop settings such as a replacement limit.
+const KNOWN_BLOCKED = [
+    'rereplacer/attach-condition',
+    'rereplacer/create-item-simple',
+    'rereplacer/publish-item',
+    'rereplacer/update-item-simple',
 ];
 
 $passed = 0;
@@ -66,12 +85,20 @@ function check(string $label, mixed $actual, mixed $expected): void
 }
 
 $guarded = [];
+$guardedPerDirectory = [];
 $missing = [];
 $unreadable = [];
 
 foreach ($toolDirectories as $namespace => $directory) {
-    foreach (glob($directory . '/*Tool.php') ?: [] as $file) {
+    $guardedPerDirectory[$namespace] = 0;
+
+    foreach (glob($directory . '/*.php') ?: [] as $file) {
         $class = $namespace . basename($file, '.php');
+
+        if (!class_exists($class) && !trait_exists($class) && !interface_exists($class)) {
+            $unreadable[] = basename($file) . ' does not declare ' . $class;
+            continue;
+        }
 
         if (!class_exists($class)) {
             continue;
@@ -99,17 +126,29 @@ foreach ($toolDirectories as $namespace => $directory) {
 
         $name = $tool->getName();
         $guarded[] = $name;
+        $guardedPerDirectory[$namespace]++;
 
         if (!array_key_exists('confirm_guarded_write', $schema['properties'] ?? [])) {
-            $missing[] = "{$name} ({$class})";
+            $missing[] = $name;
         }
     }
 }
 
-check('every guarded_write tool could be read without a CMS', $unreadable, []);
-check('the scan found the guarded_write tools of both hosts', count($guarded) >= 20, true);
+sort($missing);
+
+$toolDirectoriesInRepo = array_merge(
+    glob($packages . '/*/src/Tool', GLOB_ONLYDIR) ?: [],
+    glob($packages . '/mirasai-joomla/packages/*/src/Tool', GLOB_ONLYDIR) ?: [],
+);
+$scanned = array_map('realpath', array_values($toolDirectories));
+$unscanned = array_values(array_filter($toolDirectoriesInRepo, static fn (string $dir): bool => !in_array(realpath($dir), $scanned, true)));
+
+check('every tool directory in the repo is scanned', $unscanned, []);
+
+check('every file in the tool directories declares its class and could be read without a CMS', $unreadable, []);
+check('every tool directory but the example plugin yields guarded_write tools', array_keys(array_filter($guardedPerDirectory, static fn (int $count): bool => $count === 0)), NO_GUARDED_TOOLS);
 check('the Joomla theme-area tools are among them', array_values(array_intersect(['theme/extract-to-modules', 'menu/migrate-theme-to-modules'], $guarded)), ['theme/extract-to-modules', 'menu/migrate-theme-to-modules']);
-check('every guarded_write tool declares confirm_guarded_write', $missing, []);
+check('every guarded_write tool declares confirm_guarded_write, except the ones blocked on purpose', $missing, KNOWN_BLOCKED);
 
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

@@ -132,6 +132,9 @@ skip_test() {
 
 # Set in main(), once load_env has read .env.
 PREFIX=""
+MODULE_ID_FLOOR=0
+ORIGINAL_STYLE_ID=""
+ORIGINAL_PARAMS_HEX=""
 
 ensure_languages() {
   # Make sure ca-ES and es-ES content languages exist.
@@ -197,16 +200,26 @@ inject_footer_area() {
   "
 }
 
+# Only modules created after the run started (MODULE_ID_FLOOR): a lab can hold modules from other tests.
 cleanup_mirasai_modules() {
-  db_exec "DELETE mm FROM ${PREFIX}modules_menu mm INNER JOIN ${PREFIX}modules m ON mm.moduleid = m.id WHERE m.note LIKE 'mirasai:%' OR m.note = 'Created by MirasAI';" 2>/dev/null || true
-  db_exec "DELETE FROM ${PREFIX}modules WHERE note LIKE 'mirasai:%' OR note = 'Created by MirasAI';" 2>/dev/null || true
+  db_exec "DELETE mm FROM ${PREFIX}modules_menu mm INNER JOIN ${PREFIX}modules m ON mm.moduleid = m.id WHERE m.id > ${MODULE_ID_FLOOR} AND (m.note LIKE 'mirasai:%' OR m.note = 'Created by MirasAI');" 2>/dev/null || true
+  db_exec "DELETE FROM ${PREFIX}modules WHERE id > ${MODULE_ID_FLOOR} AND (note LIKE 'mirasai:%' OR note = 'Created by MirasAI');" 2>/dev/null || true
 }
 
 cleanup_test_modules() {
   # Remove both MirasAI modules and test fixture modules
   cleanup_mirasai_modules
-  db_exec "DELETE mm FROM ${PREFIX}modules_menu mm INNER JOIN ${PREFIX}modules m ON mm.moduleid = m.id WHERE m.title = 'Test Preexisting Footer';" 2>/dev/null || true
-  db_exec "DELETE FROM ${PREFIX}modules WHERE title = 'Test Preexisting Footer';" 2>/dev/null || true
+  db_exec "DELETE mm FROM ${PREFIX}modules_menu mm INNER JOIN ${PREFIX}modules m ON mm.moduleid = m.id WHERE m.id > ${MODULE_ID_FLOOR} AND m.title = 'Test Preexisting Footer';" 2>/dev/null || true
+  db_exec "DELETE FROM ${PREFIX}modules WHERE id > ${MODULE_ID_FLOOR} AND title = 'Test Preexisting Footer';" 2>/dev/null || true
+}
+
+# The tests overwrite the style's footer and drop its MirasAI backups; put the params back as they were.
+restore_original_state() {
+  cleanup_test_modules
+
+  if [[ -n "${ORIGINAL_STYLE_ID}" && -n "${ORIGINAL_PARAMS_HEX}" ]]; then
+    db_exec "UPDATE ${PREFIX}template_styles SET params = UNHEX('${ORIGINAL_PARAMS_HEX}') WHERE id = ${ORIGINAL_STYLE_ID};" || true
+  fi
 }
 
 restore_footer_area() {
@@ -495,6 +508,13 @@ main() {
   echo "Active template_style id: ${style_id}"
   echo ""
 
+  MODULE_ID_FLOOR="$(db_exec "SELECT COALESCE(MAX(id), 0) FROM ${PREFIX}modules;")"
+  MODULE_ID_FLOOR="${MODULE_ID_FLOOR// /}"
+  ORIGINAL_STYLE_ID="$style_id"
+  ORIGINAL_PARAMS_HEX="$(db_exec "SELECT HEX(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+  ORIGINAL_PARAMS_HEX="${ORIGINAL_PARAMS_HEX// /}"
+  trap restore_original_state EXIT
+
   ensure_languages
 
   run_test "1. Single style — normal extraction"          test_1_single_style_normal
@@ -504,8 +524,7 @@ main() {
   run_test "5. dry_run — no mutations"                    test_5_dry_run
   run_test "6. replace_theme_area=false — modules only"   test_6_replace_theme_area_false
 
-  # Final cleanup
-  cleanup_test_modules
+  # The EXIT trap removes this run's modules and puts the style's params back.
 
   echo ""
   echo "════════════════════════════════════════════════════"
