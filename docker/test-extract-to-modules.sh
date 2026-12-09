@@ -621,7 +621,7 @@ test_9_hidden_module_refused() {
   result="$(extract_result "$response")"
 
   local hidden_id
-  hidden_id="$(printf '%s' "$result" | jq -r '.modules[0].module_id // empty')"
+  hidden_id="$(printf '%s' "$result" | jq -r '[.modules[] | select(.action == "created")][0].module_id // empty')"
   [[ -n "$hidden_id" ]] || { echo "  The setup extraction created no module"; return 1; }
   db_exec "UPDATE ${PREFIX}modules SET access = 2 WHERE id = ${hidden_id};"
 
@@ -657,7 +657,7 @@ test_10_reused_module_content() {
   result="$(extract_result "$response")"
 
   local other_id
-  other_id="$(printf '%s' "$result" | jq -r '.modules[0].module_id // empty')"
+  other_id="$(printf '%s' "$result" | jq -r '[.modules[] | select(.action == "created")][0].module_id // empty')"
   [[ -n "$other_id" ]] || { echo "  The setup extraction created no module"; return 1; }
 
   # Same content: reused, and the area is replaced.
@@ -670,8 +670,8 @@ test_10_reused_module_content() {
   assert_json_field "$result" '.theme_area.status' 'would_replace' || ok=false
   assert_json_field "$result" '[.modules[].action] | unique | join(",")' 'exists' || ok=false
 
-  # Another area's content, as another style's extraction would leave: refused.
-  db_exec "UPDATE ${PREFIX}modules SET content = JSON_OBJECT('type', 'layout', 'children', JSON_ARRAY()) WHERE id = ${other_id};"
+  # Another style's footer with the same structure and other text, as its extraction would leave: refused.
+  db_exec "UPDATE ${PREFIX}modules SET content = REPLACE(content, 'Test Site', 'Other studio') WHERE id = ${other_id} AND content LIKE '%Test Site%';"
   local params_before
   params_before="$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
 

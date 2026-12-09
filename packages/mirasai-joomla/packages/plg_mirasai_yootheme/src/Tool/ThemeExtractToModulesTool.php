@@ -998,7 +998,8 @@ class ThemeExtractToModulesTool extends AbstractTool
         )->loadResult();
         $decoded = is_string($content) ? json_decode($content, true) : null;
 
-        return is_array($decoded) && $this->layoutsAreEquivalent($decoded, $layout);
+        // The whole layout, text included: layoutsAreEquivalent() only compares the module_position shell.
+        return is_array($decoded) && $decoded === $layout;
     }
 
     private function layoutsAreEquivalent(array $left, array $right): bool
