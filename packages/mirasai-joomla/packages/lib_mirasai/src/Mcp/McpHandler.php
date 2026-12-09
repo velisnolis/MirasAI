@@ -128,7 +128,8 @@ class McpHandler
                     . 'Use elevation/status to check elevation details.';
             } else {
                 $instructions .= 'dangerous_exec tools (file/write, file/edit, file/delete, sandbox/execute-php, '
-                    . 'rereplacer/create-item-simple, rereplacer/publish-item) '
+                    . 'rereplacer/create-item-simple, rereplacer/update-item-simple, rereplacer/publish-item, '
+                    . 'rereplacer/attach-condition) '
                     . 'are BLOCKED on production. Ask the site administrator to activate elevation '
                     . 'in the Joomla admin panel (Components → MirasAI → Elevation). '
                     . 'Use elevation/status to check elevation state.';
