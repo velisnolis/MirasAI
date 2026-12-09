@@ -44,6 +44,10 @@ $durationText = match ($duration) {
 $hasFileTools = !empty(array_intersect($scopes, ['file/write', 'file/edit', 'file/delete']));
 $hasExecTool = in_array('sandbox/execute-php', $scopes, true);
 $hasRereplacerTools = !empty(array_intersect($scopes, ['rereplacer/create-item-simple', 'rereplacer/publish-item']));
+// Only publish-item can publish a regex or PHP rule made in the admin.
+$rereplacerRiskKey = in_array('rereplacer/publish-item', $scopes, true)
+    ? 'COM_MIRASAI_ELEVATION_RISK_RR_DESC'
+    : 'COM_MIRASAI_ELEVATION_RISK_RR_CREATE_DESC';
 ?>
 
 <style>
@@ -97,7 +101,7 @@ $hasRereplacerTools = !empty(array_intersect($scopes, ['rereplacer/create-item-s
             <?php endif; ?>
             <?php if ($hasRereplacerTools): ?>
                 <li>
-                    <strong><?php echo Text::_('COM_MIRASAI_ELEVATION_RISK_RR_TITLE'); ?></strong> — <?php echo Text::_('COM_MIRASAI_ELEVATION_RISK_RR_DESC'); ?>
+                    <strong><?php echo Text::_('COM_MIRASAI_ELEVATION_RISK_RR_TITLE'); ?></strong> — <?php echo Text::_($rereplacerRiskKey); ?>
                 </li>
             <?php endif; ?>
             <li>
