@@ -13,7 +13,7 @@ class RereplacerCreateItemSimpleTool extends AbstractRereplacerTool
 
     public function getDescription(): string
     {
-        return 'Create a safe Phase 1 ReReplacer item using plain search and replacement text or limited HTML. This tool only supports the simple subset: no regex, no PHP, no XML, and only the body or articles areas. By default the item is created unpublished. Linking a Conditions set requires ReReplacer PRO.';
+        return 'Create a safe Phase 1 ReReplacer item using plain search and replacement text or limited HTML. This tool only supports the simple subset: no regex, no PHP, no XML, and only the body or articles areas. By default the item is created unpublished. Linking a Conditions set requires ReReplacer PRO. On production it needs elevation (Components → MirasAI → Elevation).';
     }
 
     public function getInputSchema(): array
@@ -92,7 +92,7 @@ class RereplacerCreateItemSimpleTool extends AbstractRereplacerTool
     public function getPermissions(): array
     {
         return [
-            'risk_level' => self::RISK_GUARDED_WRITE,
+            'risk_level' => self::RISK_DANGEROUS_EXEC,
             'idempotent' => false,
         ];
     }

@@ -37,7 +37,7 @@ class ElevationController extends BaseController
             $duration = 60;
         }
 
-        $validScopes = ['file/write', 'file/edit', 'file/delete', 'sandbox/execute-php'];
+        $validScopes = array_keys(\Mirasai\Component\Mirasai\Administrator\View\Elevation\HtmlView::TOOL_SCOPES);
         $scopes = array_values(array_intersect($scopes, $validScopes));
 
         if (empty($scopes)) {

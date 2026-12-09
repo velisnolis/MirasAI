@@ -68,6 +68,16 @@ class HtmlView extends BaseHtmlView
             'group' => 'COM_MIRASAI_ELEVATION_GROUP_EXECUTION',
             'description' => 'COM_MIRASAI_ELEVATION_SCOPE_EXEC_DESC',
         ],
+        'rereplacer/create-item-simple' => [
+            'label' => 'COM_MIRASAI_ELEVATION_SCOPE_RR_CREATE_LABEL',
+            'group' => 'COM_MIRASAI_ELEVATION_GROUP_REREPLACER',
+            'description' => 'COM_MIRASAI_ELEVATION_SCOPE_RR_CREATE_DESC',
+        ],
+        'rereplacer/publish-item' => [
+            'label' => 'COM_MIRASAI_ELEVATION_SCOPE_RR_PUBLISH_LABEL',
+            'group' => 'COM_MIRASAI_ELEVATION_GROUP_REREPLACER',
+            'description' => 'COM_MIRASAI_ELEVATION_SCOPE_RR_PUBLISH_DESC',
+        ],
     ];
 
     public function display($tpl = null): void

@@ -106,6 +106,8 @@ Recommended non-elevated tool surface:
 
 These tools should be expressive enough that agents can solve open-ended requests, but constrained enough to avoid easy footguns.
 
+Current state: `rereplacer/create-item-simple` and `rereplacer/publish-item` are `dangerous_exec`, so on production they need an elevation grant (Components → MirasAI → Elevation) and apply at once, with no dry run. `publish-item` can publish any item, including a regex or PHP rule made in the admin. `rereplacer/update-item-simple` and `rereplacer/attach-condition` stay unreachable over MCP: they rebuild the item's `params` from defaults and would drop settings the simple form does not cover.
+
 ## What Counts As “Simple”
 
 Non-elevated simple operations should allow:

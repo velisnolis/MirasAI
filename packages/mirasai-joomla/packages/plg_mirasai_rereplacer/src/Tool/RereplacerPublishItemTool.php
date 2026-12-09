@@ -13,7 +13,7 @@ class RereplacerPublishItemTool extends AbstractRereplacerTool
 
     public function getDescription(): string
     {
-        return 'Publish, unpublish, or trash a ReReplacer item. Use this after inspecting or creating an item, not as the first step.';
+        return 'Publish, unpublish, or trash a ReReplacer item. Use this after inspecting or creating an item, not as the first step. It can publish any item, including a regex or PHP rule made in the admin, so on production it needs elevation (Components → MirasAI → Elevation).';
     }
 
     public function getInputSchema(): array
@@ -46,7 +46,7 @@ class RereplacerPublishItemTool extends AbstractRereplacerTool
     public function getPermissions(): array
     {
         return [
-            'risk_level' => self::RISK_GUARDED_WRITE,
+            'risk_level' => self::RISK_DANGEROUS_EXEC,
             'idempotent' => false,
         ];
     }
