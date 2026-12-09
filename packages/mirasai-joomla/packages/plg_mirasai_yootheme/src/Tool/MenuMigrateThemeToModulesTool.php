@@ -168,6 +168,13 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
             }
         }
 
+        if (count($languages) > 1 && !$this->languageFilterEnabled()) {
+            $conflicts[] = [
+                'type' => 'language_filter_disabled',
+                'reason' => 'The System - Language Filter plugin is disabled, so Joomla would show the menu module of every language on every page. Enable it, or migrate one language.',
+            ];
+        }
+
         $modulePlan = [];
 
         foreach ($positions as $position) {
@@ -584,13 +591,15 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
             ];
         }
 
-        if (!$this->isAssignedToAllPages((int) $row['id'])) {
+        $gap = $this->moduleVisibilityGap((int) $row['id']);
+
+        if ($gap !== null) {
             return [
                 'conflict' => [
                     'type' => 'module_conflict',
                     'position' => $position,
                     'language' => $language,
-                    'reason' => 'The existing mod_menu is not assigned to all pages. The theme menu shows on every page, so reusing it would leave the other pages without a menu. Assign it to all pages first.',
+                    'reason' => "The existing mod_menu cannot stand in for the theme menu, which shows to every visitor on every page: {$gap}.",
                     'module_ids' => [(int) $row['id']],
                 ],
             ];
@@ -605,18 +614,6 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
                 'module_id' => (int) $row['id'],
             ],
         ];
-    }
-
-    private function isAssignedToAllPages(int $moduleId): bool
-    {
-        $query = $this->db->getQuery(true)
-            ->select('COUNT(*)')
-            ->from($this->db->quoteName('#__modules_menu'))
-            ->where($this->db->quoteName('moduleid') . ' = :id')
-            ->where($this->db->quoteName('menuid') . ' = 0')
-            ->bind(':id', $moduleId);
-
-        return (int) $this->db->setQuery($query)->loadResult() > 0;
     }
 
     private function extractMenutypeFromJson(string $paramsJson): ?string

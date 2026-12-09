@@ -148,6 +148,14 @@ class ThemeExtractToModulesTool extends AbstractTool
             return ['error' => 'Languages not published: ' . implode(', ', $invalidLangs)];
         }
 
+        if (count($languages) > 1 && !$this->languageFilterEnabled()) {
+            return [
+                'error' => 'The System - Language Filter plugin is disabled, so Joomla would show the module of every language on every page. Enable it, or extract for one language.',
+                'code' => 'language_filter_disabled',
+                'dry_run' => $dryRun,
+            ];
+        }
+
         // 3. Read the theme area layout
         $layout = $this->readThemeAreaLayout($area, $styleId);
 
@@ -233,7 +241,7 @@ class ThemeExtractToModulesTool extends AbstractTool
         }
 
         // Replacing the theme area changes it for every language that can show this style: refuse unless each of
-        // them gets its module in this call.
+        // them gets a module in this call that shows to every visitor on every page, as the theme area did.
         if ($replaceThemeArea && $this->themeAreaWouldBeReplaced($area, $position, $styleId)) {
             $uncovered = array_values(array_diff($this->languagesServedByStyle($styleId), $languages));
 
@@ -242,6 +250,27 @@ class ThemeExtractToModulesTool extends AbstractTool
                     'error' => 'This style also shows these published languages. Replacing its ' . $area . ' area would leave them without it. Include them in languages, or pass replace_theme_area=false.',
                     'code' => 'languages_not_covered',
                     'languages' => $uncovered,
+                    'area' => $area,
+                    'template_style_id' => $styleId,
+                    'dry_run' => $dryRun,
+                ];
+            }
+
+            $hidden = [];
+
+            foreach ($plan as $item) {
+                $gap = $item['action'] === 'exists' ? $this->moduleVisibilityGap((int) $item['module_id']) : null;
+
+                if ($gap !== null) {
+                    $hidden[] = ['language' => $item['language'], 'module_id' => $item['module_id'], 'reason' => $gap];
+                }
+            }
+
+            if ($hidden !== []) {
+                return [
+                    'error' => 'An existing module would stand in for the ' . $area . ' area but does not show to every visitor on every page, as the area does. Publish it for Public on all pages, or delete it so a new one is created.',
+                    'code' => 'module_not_visible',
+                    'modules' => $hidden,
                     'area' => $area,
                     'template_style_id' => $styleId,
                     'dry_run' => $dryRun,
@@ -830,6 +859,8 @@ class ThemeExtractToModulesTool extends AbstractTool
             ->set($this->db->quoteName('published') . ' = 1')
             ->set($this->db->quoteName('module') . ' = ' . $this->db->quote('mod_yootheme_builder'))
             ->set($this->db->quoteName('access') . ' = 1')
+            ->set($this->db->quoteName('publish_up') . ' = NULL')
+            ->set($this->db->quoteName('publish_down') . ' = NULL')
             ->set($this->db->quoteName('showtitle') . ' = 0')
             ->set($this->db->quoteName('params') . ' = ' . $this->db->quote($params))
             ->set($this->db->quoteName('client_id') . ' = 0')

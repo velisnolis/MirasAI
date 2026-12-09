@@ -147,6 +147,8 @@ RUN_STYLE_IDS=""
 ORIGINAL_STYLE_ID=""
 # 'NULL', or 'x' followed by the hex of the params, so that empty params are not mistaken for a missing copy.
 ORIGINAL_PARAMS=""
+# The language filter plugin's enabled value before the run (0 or 1); tests 1-7 need it on.
+ORIGINAL_FILTER=""
 
 ensure_languages() {
   # Make sure ca-ES and es-ES content languages exist.
@@ -230,6 +232,12 @@ cleanup_test_modules() {
 # Puts the style's params back first, then removes what the run created. Fails the run if either fails.
 restore_original_state() {
   local status=$?
+  local params_restored=true
+
+  if [[ -n "$ORIGINAL_FILTER" ]] && ! set_language_filter "$ORIGINAL_FILTER"; then
+    echo "Could not set the language filter plugin back to enabled=${ORIGINAL_FILTER}." >&2
+    status=1
+  fi
 
   if [[ -n "$ORIGINAL_STYLE_ID" && -n "$ORIGINAL_PARAMS" ]]; then
     local value="NULL"
@@ -238,6 +246,7 @@ restore_original_state() {
     if ! db_exec "UPDATE ${PREFIX}template_styles SET params = ${value} WHERE id = ${ORIGINAL_STYLE_ID};"; then
       echo "Could not restore the params of template style ${ORIGINAL_STYLE_ID}." >&2
       status=1
+      params_restored=false
     fi
   fi
 
@@ -246,7 +255,10 @@ restore_original_state() {
     status=1
   fi
 
-  if [[ -n "$RUN_MODULES_FILE" ]]; then
+  # The style may still point its area at the run's module position: then the modules are all that shows it.
+  if [[ -n "$RUN_MODULES_FILE" ]] && ! $params_restored; then
+    echo "Kept the modules this run created, as the style was not restored: $(run_module_ids)." >&2
+  elif [[ -n "$RUN_MODULES_FILE" ]]; then
     if ! cleanup_test_modules; then
       echo "Could not remove the modules this run created: $(run_module_ids)." >&2
       status=1
@@ -256,6 +268,14 @@ restore_original_state() {
   fi
 
   exit "$status"
+}
+
+set_language_filter() {
+  db_exec "UPDATE ${PREFIX}extensions SET enabled = ${1} WHERE type = 'plugin' AND folder = 'system' AND element = 'languagefilter';"
+}
+
+max_module_id() {
+  db_exec "SELECT COALESCE(MAX(id), 0) FROM ${PREFIX}modules;"
 }
 
 restore_footer_area() {
@@ -536,7 +556,9 @@ test_7_partial_languages_refused() {
   }')" | jq -r '.source_language // empty')"
   [[ -n "$language" ]] || { echo "  The dry run did not report a source language"; return 1; }
 
+  local max_before
   params_before="$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+  max_before="$(max_module_id)"
 
   local response result
   response="$(mcp_call 'theme/extract-to-modules' "{
@@ -549,7 +571,70 @@ test_7_partial_languages_refused() {
 
   assert_json_field "$result" '.code' 'languages_not_covered' \
     && [[ -z "$(run_module_ids)" ]] \
+    && [[ "$(max_module_id)" == "$max_before" ]] \
     && [[ "$params_before" == "$params_after" ]]
+}
+
+test_8_language_filter_disabled() {
+  # Test 8: without the language filter, per-language modules would all show together; the call is refused
+  local style_id
+  style_id="$(get_active_style_id)"
+  [[ -n "$style_id" ]] || { echo "  No active YOOtheme style found"; return 1; }
+
+  cleanup_test_modules
+  restore_footer_area "$style_id"
+
+  local max_before response result ok=true
+  max_before="$(max_module_id)"
+  set_language_filter 0 || return 1
+
+  response="$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "confirm_guarded_write": true,
+    "languages": __LANGS__
+  }')"
+
+  set_language_filter 1 || ok=false
+  result="$(extract_result "$response")"
+
+  assert_json_field "$result" '.code' 'language_filter_disabled' || ok=false
+  [[ "$(max_module_id)" == "$max_before" ]] || ok=false
+  $ok
+}
+
+test_9_hidden_module_refused() {
+  # Test 9: an existing managed module that not every visitor sees cannot stand in for the theme area
+  local style_id
+  style_id="$(get_active_style_id)"
+  [[ -n "$style_id" ]] || { echo "  No active YOOtheme style found"; return 1; }
+
+  cleanup_test_modules
+  restore_footer_area "$style_id"
+
+  local response result
+  response="$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "confirm_guarded_write": true,
+    "languages": __LANGS__,
+    "replace_theme_area": false
+  }')"
+  result="$(extract_result "$response")"
+
+  local hidden_id
+  hidden_id="$(printf '%s' "$result" | jq -r '.modules[0].module_id // empty')"
+  [[ -n "$hidden_id" ]] || { echo "  The setup extraction created no module"; return 1; }
+  db_exec "UPDATE ${PREFIX}modules SET access = 2 WHERE id = ${hidden_id};"
+
+  local params_before
+  params_before="$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+
+  response="$(mcp_call 'theme/extract-to-modules' '{
+    "area": "footer", "confirm_guarded_write": true,
+    "languages": __LANGS__
+  }')"
+  result="$(extract_result "$response")"
+
+  assert_json_field "$result" '.code' 'module_not_visible' \
+    && assert_json_field "$result" '.modules[0].module_id' "$hidden_id" \
+    && [[ "$(db_exec "SELECT MD5(params) FROM ${PREFIX}template_styles WHERE id = ${style_id};")" == "$params_before" ]]
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────
@@ -593,6 +678,11 @@ main() {
   ORIGINAL_STYLE_ID="$style_id"
   trap restore_original_state EXIT
 
+  ORIGINAL_FILTER="$(db_exec "SELECT enabled FROM ${PREFIX}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'languagefilter';")"
+  ORIGINAL_FILTER="${ORIGINAL_FILTER// /}"
+  [[ "$ORIGINAL_FILTER" =~ ^[01]$ ]] || { echo "The language filter plugin was not found." >&2; ORIGINAL_FILTER=""; exit 1; }
+  set_language_filter 1
+
   ensure_languages
   LANGS_JSON="$(db_exec "SELECT lang_code FROM ${PREFIX}languages WHERE published = 1 ORDER BY ordering, lang_id;" | jq -R . | jq -sc .)"
   echo "Published content languages: ${LANGS_JSON}"
@@ -604,6 +694,8 @@ main() {
   run_test "5. dry_run — no mutations"                    test_5_dry_run
   run_test "6. replace_theme_area=false — modules only"   test_6_replace_theme_area_false
   run_test "7. Partial languages — replacement refused"   test_7_partial_languages_refused
+  run_test "8. Language filter off — refused"             test_8_language_filter_disabled
+  run_test "9. Hidden existing module — refused"          test_9_hidden_module_refused
 
   # The EXIT trap removes this run's modules and puts the style's params back.
 
