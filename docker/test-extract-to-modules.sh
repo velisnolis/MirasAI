@@ -278,7 +278,19 @@ test_1_single_style_normal() {
     && assert_json_field "$result" '.dry_run' 'false' \
     && assert_json_numeric_gte "$result" '.modules_created' 2 \
     && assert_json_field "$result" '.theme_area.status' 'replaced' \
-    && assert_json_field_not "$result" '.theme_area.backup_reference' 'null'
+    && assert_json_field_not "$result" '.theme_area.backup_reference' 'null' \
+    && assert_theme_area_backup_saved "$style_id"
+}
+
+# restore_footer_area() removes earlier backups, so exactly one must survive the run.
+assert_theme_area_backup_saved() {
+  local style_id="$1" count
+  count="$(db_exec "SELECT JSON_LENGTH(params, '\$.mirasai_backups.theme_areas') FROM ${PREFIX}template_styles WHERE id = ${style_id};")"
+  count="${count// /}"
+  if [[ "$count" != "1" ]]; then
+    echo "  Expected 1 saved theme-area backup in template style ${style_id}, found: ${count:-none}"
+    return 1
+  fi
 }
 
 test_2_multiple_styles() {
