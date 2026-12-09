@@ -409,12 +409,12 @@ class ContentTranslateTool extends AbstractTool
         if (($layoutTarget['source'] ?? '') === 'post_meta' && is_string($layoutTarget['meta_key'] ?? null)) {
             $rawValue = $layoutTarget['raw_value'] ?? null;
             if (is_array($rawValue)) {
-                update_post_meta($targetId, $layoutTarget['meta_key'], $translatedLayout);
+                update_post_meta($targetId, $layoutTarget['meta_key'], wp_slash($translatedLayout));
                 return;
             }
 
             $encoded = wp_json_encode($translatedLayout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            update_post_meta($targetId, $layoutTarget['meta_key'], is_string($encoded) ? $encoded : '{}');
+            update_post_meta($targetId, $layoutTarget['meta_key'], wp_slash(is_string($encoded) ? $encoded : '{}'));
             return;
         }
 

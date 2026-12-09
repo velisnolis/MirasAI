@@ -38,9 +38,34 @@ $GLOBALS['test_wp_posts'] = [
     ],
 ];
 
+$GLOBALS['test_wp_meta'] = [];
+
 function get_post_meta(int $postId, string $key, bool $single = false): mixed
 {
-    return $single ? '' : [];
+    $value = $GLOBALS['test_wp_meta'][$postId][$key] ?? null;
+
+    if ($value === null) {
+        return $single ? '' : [];
+    }
+
+    return $single ? $value : [$value];
+}
+
+function test_unslash_deep(mixed $value): mixed
+{
+    if (is_array($value)) {
+        return array_map('test_unslash_deep', $value);
+    }
+
+    return is_string($value) ? stripslashes($value) : $value;
+}
+
+function update_post_meta(int $postId, string $key, mixed $value): bool
+{
+    // Like update_metadata(): the value is expected slashed and one escaping layer is removed.
+    $GLOBALS['test_wp_meta'][$postId][$key] = test_unslash_deep($value);
+
+    return true;
 }
 
 function get_post(int $postId): ?object
@@ -134,3 +159,34 @@ if ($actual !== $expected) {
 }
 
 echo "[PASS] post_content YOOtheme JSON survives wp_update_post slashing.\n";
+
+// Same layout stored as a JSON string in post meta: update_post_meta() unslashes its input too.
+$GLOBALS['test_wp_posts'][2790] = (object) ['ID' => 2790, 'post_title' => 'Meta', 'post_content' => ''];
+$GLOBALS['test_wp_meta'][2790]['_yootheme_page'] = json_encode($initialLayout, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+$metaLoaded = $helper->loadPostLayout(2790);
+if (!is_array($metaLoaded) || ($metaLoaded['source'] ?? null) !== 'post_meta') {
+    fwrite(STDERR, "[FAIL] initial YOOtheme meta layout was not detected.\n");
+    exit(1);
+}
+
+$metaLayout = $metaLoaded['layout'];
+$metaExpected = '<p class="lead">C:\\Temp i "cometes"</p>';
+$metaLayout['children'][0]['children'][0]['children'][0]['children'][0]['props']['content'] = $metaExpected;
+$helper->writePostLayout(2790, $metaLoaded, $metaLayout);
+
+$metaReloaded = $helper->loadPostLayout(2790);
+if (!is_array($metaReloaded) || ($metaReloaded['source'] ?? null) !== 'post_meta') {
+    fwrite(STDERR, "[FAIL] post meta YOOtheme JSON became invalid after update_post_meta unslashed it.\n");
+    exit(1);
+}
+
+$metaActual = $metaReloaded['layout']['children'][0]['children'][0]['children'][0]['children'][0]['props']['content'] ?? null;
+if ($metaActual !== $metaExpected) {
+    fwrite(STDERR, "[FAIL] post meta YOOtheme content did not round-trip exactly.\n");
+    fwrite(STDERR, '       Expected: ' . var_export($metaExpected, true) . "\n");
+    fwrite(STDERR, '       Actual:   ' . var_export($metaActual, true) . "\n");
+    exit(1);
+}
+
+echo "[PASS] post meta YOOtheme JSON survives update_post_meta slashing.\n";

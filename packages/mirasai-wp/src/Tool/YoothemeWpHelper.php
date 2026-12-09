@@ -382,7 +382,8 @@ class YoothemeWpHelper
                 ];
             }
 
-            update_post_meta($postId, $metaKey, $this->encodeLayoutLike($layout, $target['raw_value'] ?? null));
+            // update_post_meta() unslashes its input: without wp_slash() the \" inside the JSON lose their backslash.
+            update_post_meta($postId, $metaKey, wp_slash($this->encodeLayoutLike($layout, $target['raw_value'] ?? null)));
 
             return $this->invalidateBuilderCache();
         }
