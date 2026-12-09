@@ -21,9 +21,14 @@ namespace Joomla\CMS\Component {
         /** @var array<string, mixed> */
         public static array $languages = [];
 
+        /** @var list<string> */
+        public static array $asked = [];
+
         public static function getParams(string $option): object
         {
-            return new class (self::$languages) {
+            self::$asked[] = $option;
+
+            return new class ($option === 'com_languages' ? self::$languages : []) {
                 /** @param array<string, mixed> $data */
                 public function __construct(private array $data)
                 {
@@ -50,11 +55,23 @@ namespace {
         /** @var array<string, mixed>|null */
         public ?array $row = null;
 
+        /** @var list<string> the builder calls of the last query, as "method(args)" */
+        public array $calls = [];
+
         public function getQuery(bool $new = false): object
         {
-            return new class {
+            $this->calls = [];
+            $db = $this;
+
+            return new class ($db) {
+                public function __construct(private FakeDb $db)
+                {
+                }
+
                 public function __call(string $name, array $args): static
                 {
+                    $this->db->calls[] = $name . '(' . json_encode($args) . ')';
+
                     return $this;
                 }
             };
@@ -136,10 +153,14 @@ namespace {
     $db->row = ['language' => 'es-ES', 'cnt' => 3, 'first_id' => 1];
     \Joomla\CMS\Component\ComponentHelper::$languages = ['site' => 'en-GB'];
     check($tool->guess() === 'es-ES', 'the most common article language wins');
+    $q = implode(' ', $db->calls);
+    check(str_contains($q, 'from(["#__content"])') && str_contains($q, "language != '*'") && str_contains($q, 'state >= 0'), 'the guess counts published/unpublished articles with a specific language');
+    check(\Joomla\CMS\Component\ComponentHelper::$asked === [], 'articles with a language do not consult the site default');
 
     // Every article is "*": use the site default, not ca-ES.
     $db->row = null;
     check($tool->guess() === 'en-GB', 'all-"*" site falls back to the site default (en-GB)');
+    check(\Joomla\CMS\Component\ComponentHelper::$asked === ['com_languages'], 'the site default is read from com_languages');
     \Joomla\CMS\Component\ComponentHelper::$languages = ['site' => 'fr-FR'];
     check($tool->guess() === 'fr-FR', 'all-"*" site falls back to the site default (fr-FR)');
 
