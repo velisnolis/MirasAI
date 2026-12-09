@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mirasai\Library\Tool;
 
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Table\Asset as AssetTable;
@@ -686,6 +687,9 @@ abstract class AbstractTool implements ToolInterface
 
     /**
      * Infer the primary/source language as the one with the most articles.
+     *
+     * When no article carries a specific language (every one is "*", or there
+     * are none), fall back to the site's default language instead of guessing.
      */
     protected function detectLikelySourceLanguage(): string
     {
@@ -699,7 +703,13 @@ abstract class AbstractTool implements ToolInterface
 
         $row = $this->db->setQuery($query, 0, 1)->loadAssoc();
 
-        return $row ? (string) $row['language'] : 'ca-ES';
+        if ($row) {
+            return (string) $row['language'];
+        }
+
+        $site = ComponentHelper::getParams('com_languages')->get('site');
+
+        return is_string($site) && $site !== '' ? $site : 'en-GB';
     }
 
 }

@@ -131,7 +131,7 @@ class ThemeExtractToModulesTool extends AbstractTool
             return ['error' => 'mod_yootheme_builder is not installed. YOOtheme Pro is required.'];
         }
 
-        $sourceLanguage = $this->detectSourceLanguage();
+        $sourceLanguage = $this->detectLikelySourceLanguage();
 
         if (!in_array($sourceLanguage, $languages, true)) {
             return ['error' => "languages must include the source language {$sourceLanguage}."];
@@ -476,21 +476,6 @@ class ThemeExtractToModulesTool extends AbstractTool
             ->where('type = ' . $this->db->quote('module'));
 
         return (int) $this->db->setQuery($query)->loadResult() > 0;
-    }
-
-    private function detectSourceLanguage(): string
-    {
-        $query = $this->db->getQuery(true)
-            ->select(['language', 'COUNT(*) AS cnt'])
-            ->from($this->db->quoteName('#__content'))
-            ->where('state >= 0')
-            ->where('language != ' . $this->db->quote('*'))
-            ->group('language')
-            ->order('cnt DESC');
-
-        $row = $this->db->setQuery($query, 0, 1)->loadAssoc();
-
-        return $row ? (string) $row['language'] : 'ca-ES';
     }
 
     /**
