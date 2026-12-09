@@ -724,6 +724,12 @@ class YoothemeWpHelper
 
         if (isset($copy['query']) && is_array($copy['query'])) {
             unset($copy['query']['locale'], $copy['query']['lang']);
+
+            // setTemplateLanguage() adds a query to a template that had none: without
+            // the language, an empty query and a missing one are the same assignment.
+            if ($copy['query'] === []) {
+                unset($copy['query']);
+            }
         }
 
         $copy = $this->sortRecursive($copy);
