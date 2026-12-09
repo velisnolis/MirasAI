@@ -292,17 +292,16 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
 
             try {
                 [$cache, $collectionEtag] = $this->writeTargetLayout($helper, $freshTarget, $mutation['layout']);
+                $check = $snapshots->finishWrite($begun, $mutation['layout']);
             } catch (\Throwable $exception) {
-                $snapshots->finishWrite($begun, $wouldChange);
+                $snapshots->abandon($begun);
 
                 return [
-                    'error' => 'The layout write failed: ' . $exception->getMessage(),
+                    'error' => 'The layout write failed: ' . $exception->getMessage() . ' It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
                     'code' => 'write_failed',
                     'snapshot_id' => $snapshotId,
                 ];
             }
-
-            $check = $snapshots->finishWrite($begun, $wouldChange);
 
             if (!$check['written']) {
                 return [

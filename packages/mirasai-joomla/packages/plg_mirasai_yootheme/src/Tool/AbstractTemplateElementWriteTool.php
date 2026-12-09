@@ -354,7 +354,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
             $freshTemplates[$key] = $template;
             $responseTemplates = $freshTemplates;
-            $written = $this->writeWithSnapshot('template', $key, $wouldChange, fn (): array => [
+            $written = $this->writeWithSnapshot('template', $key, $mutation['layout'], fn (): array => [
                 'cache' => $this->yooHelper->writeTemplates($freshTemplates),
             ]);
 
@@ -444,7 +444,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $snapshotId = null;
 
         if (!$dryRun) {
-            $written = $this->writeWithSnapshot('article', (string) $articleId, $wouldChange, fn (): array => [
+            $written = $this->writeWithSnapshot('article', (string) $articleId, $mutation['layout'], fn (): array => [
                 'cache' => $this->yooHelper->writeArticleLayout($article),
                 // An article keeps plain HTML in introtext; the write says whether it still matches.
                 'fallback_content' => $this->yooHelper->regenerateArticleIntrotext($article),
@@ -546,7 +546,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $snapshotId = null;
 
         if (!$dryRun) {
-            $written = $this->writeWithSnapshot('module', (string) $moduleId, $wouldChange, fn (): array => [
+            $written = $this->writeWithSnapshot('module', (string) $moduleId, $mutation['layout'], fn (): array => [
                 'cache' => $this->yooHelper->writeModuleLayout($module),
             ]);
 
@@ -590,10 +590,11 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
      * Save the raw fields this write overwrites, make the write, and check that it landed: no snapshot, no
      * write. $write makes the write and returns at least its cache report under cache.
      *
+     * @param array<string, mixed> $layout the layout $write saves
      * @param callable(): array<string, mixed> $write
      * @return array<string, mixed> what $write returned plus new_etag (what was saved) and snapshot_id, or an error
      */
-    private function writeWithSnapshot(string $storage, string $targetId, bool $wouldChange, callable $write): array
+    private function writeWithSnapshot(string $storage, string $targetId, array $layout, callable $write): array
     {
         $snapshots = new LayoutSnapshots($this->db, $this->yooHelper);
         $begun = $snapshots->begin($storage, $targetId, $this->getName());
@@ -604,17 +605,16 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
         try {
             $written = $write();
+            $check = $snapshots->finishWrite($begun, $layout);
         } catch (\Throwable $exception) {
-            $snapshots->finishWrite($begun, $wouldChange);
+            $snapshots->abandon($begun);
 
             return [
-                'error' => 'The layout write failed: ' . $exception->getMessage(),
+                'error' => 'The layout write failed: ' . $exception->getMessage() . ' It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
                 'code' => 'write_failed',
                 'snapshot_id' => $begun['snapshot_id'],
             ];
         }
-
-        $check = $snapshots->finishWrite($begun, $wouldChange);
 
         if (!$check['written']) {
             return [

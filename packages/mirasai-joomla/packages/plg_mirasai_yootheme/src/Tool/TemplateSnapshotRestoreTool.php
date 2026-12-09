@@ -95,7 +95,7 @@ class TemplateSnapshotRestoreTool extends AbstractTool
         $kind = (string) $row['kind'];
         $fields = is_array($row['payload']['fields'] ?? null) ? $row['payload']['fields'] : [];
 
-        if ($fields === [] || !self::wellFormed($fields)) {
+        if (!LayoutSnapshots::validFields($storage, $kind, $fields)) {
             return ['error' => "Snapshot {$snapshotId} cannot be read.", 'code' => 'snapshot_unreadable'];
         }
 
@@ -134,17 +134,16 @@ class TemplateSnapshotRestoreTool extends AbstractTool
 
         try {
             $cache = $snapshots->writeFields($storage, $targetId, $kind, $fields);
+            $check = $snapshots->finishRestore($begun, $fields);
         } catch (\Throwable $exception) {
-            $snapshots->finishRestore($begun, $fields);
+            $snapshots->abandon($begun);
 
             return [
-                'error' => 'The restore failed: ' . $exception->getMessage(),
+                'error' => 'The restore failed: ' . $exception->getMessage() . ' It may be partly saved; snapshot_id is the snapshot of the state before this restore.',
                 'code' => 'write_failed',
                 'snapshot_id' => $begun['snapshot_id'],
             ];
         }
-
-        $check = $snapshots->finishRestore($begun, $fields);
 
         if (isset($cache['error'])) {
             return $cache + ['snapshot_id' => $begun['snapshot_id']];
@@ -243,19 +242,5 @@ class TemplateSnapshotRestoreTool extends AbstractTool
         }
 
         return $preview;
-    }
-
-    /**
-     * @param array<mixed> $fields
-     */
-    private static function wellFormed(array $fields): bool
-    {
-        foreach ($fields as $name => $field) {
-            if (!is_string($name) || !is_array($field) || !is_bool($field['exists'] ?? null) || !array_key_exists('value', $field)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

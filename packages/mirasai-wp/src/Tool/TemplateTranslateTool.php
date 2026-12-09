@@ -214,22 +214,48 @@ class TemplateTranslateTool extends AbstractTool
             }
         }
 
-        $cache = $dryRun
-            ? ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run']
-            : $helper->writeState($state);
+        $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
         $targetEtag = $helper->etag($targetTemplate);
+        $check = null;
 
-        if ($snapshots !== null && $begun !== null) {
-            $scopingConfirmed = $sourceLanguageWasScoped
-                ? $helper->templateLanguage($helper->loadTemplates()[$key] ?? []) === $sourceLanguage
-                : null;
-            $check = $snapshots->finishWrite(
-                $begun,
-                !LayoutSnapshotMath::sameFields($begun['fields'], ['layout' => ['exists' => true, 'value' => $translatedLayout['layout']]]),
-                ['source' => ['scoping_confirmed' => $scopingConfirmed]],
-            );
+        try {
+            if (!$dryRun) {
+                $cache = $helper->writeState($state);
+            }
 
-            if (!$check['written'] || $scopingConfirmed === false) {
+            if ($snapshots !== null && $begun !== null) {
+                // The layout is checked by finishWrite(); the name, language and the source's scoping here.
+                $saved = $helper->loadTemplates();
+                $scopingConfirmed = $sourceLanguageWasScoped
+                    ? $helper->templateLanguage($saved[$key] ?? []) === $sourceLanguage
+                    : null;
+                $recordWritten = is_array($saved[$targetKey] ?? null)
+                    && LayoutSnapshotMath::restFingerprint($saved[$targetKey], 'layout') === LayoutSnapshotMath::restFingerprint($targetTemplate, 'layout')
+                    && $scopingConfirmed !== false;
+                $check = $snapshots->finishWrite(
+                    $begun,
+                    $translatedLayout['layout'],
+                    ['source' => ['scoping_confirmed' => $scopingConfirmed]],
+                    $recordWritten,
+                );
+            }
+        } catch (\Throwable $exception) {
+            if ($snapshots === null || $begun === null) {
+                throw $exception;
+            }
+
+            $snapshots->abandon($begun);
+
+            return [
+                'error' => 'The translated template write failed: ' . $exception->getMessage() . ' It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
+                'code' => 'write_failed',
+                'target_key' => $existingTargetKey,
+                'snapshot_id' => $begun['snapshot_id'],
+            ];
+        }
+
+        if ($check !== null && $begun !== null) {
+            if (!$check['written']) {
                 return [
                     'error' => 'The translated template did not read back as written. It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous layout back.',
                     'code' => 'write_not_persisted',

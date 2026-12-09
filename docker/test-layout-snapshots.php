@@ -58,6 +58,36 @@ namespace {
     $GLOBALS['test_meta'] = [];
     // update_post_meta() calls that WordPress accepts but does not save, as a filter could.
     $GLOBALS['test_meta_dropped'] = false;
+    // update_post_meta() calls that throw, as a failing database layer could.
+    $GLOBALS['test_meta_throw'] = false;
+    $GLOBALS['test_transients'] = [];
+
+    function get_transient(string $name): mixed
+    {
+        return $GLOBALS['test_transients'][$name] ?? false;
+    }
+
+    function set_transient(string $name, mixed $value, int $expiration = 0): bool
+    {
+        $GLOBALS['test_transients'][$name] = $value;
+
+        return true;
+    }
+
+    function delete_transient(string $name): bool
+    {
+        unset($GLOBALS['test_transients'][$name]);
+
+        return true;
+    }
+
+    /** Stands in for WordPress: creates the fake snapshot table. */
+    function dbDelta(string $sql): array
+    {
+        $GLOBALS['wpdb']->installed = true;
+
+        return [];
+    }
 
     function get_option(string $name, mixed $default = false): mixed
     {
@@ -99,6 +129,10 @@ namespace {
 
     function update_post_meta(int $postId, string $key, mixed $value): bool
     {
+        if ($GLOBALS['test_meta_throw']) {
+            throw new RuntimeException('Database gone');
+        }
+
         if ($GLOBALS['test_meta_dropped']) {
             return true;
         }
@@ -257,6 +291,7 @@ namespace {
 
     check('canonical sorts object keys at every depth', LayoutSnapshotMath::canonical(['b' => 1, 'a' => ['d' => 1, 'c' => 2]]), '{"a":{"c":2,"d":1},"b":1}');
     check('canonical keeps list order', LayoutSnapshotMath::canonical([3, 1, 2]), '[3,1,2]');
+    check('canonical keeps 1.0 apart from 1', LayoutSnapshotMath::canonical([1.0]) === LayoutSnapshotMath::canonical([1]), false);
     check(
         'restore_etag does not depend on key order',
         LayoutSnapshotMath::restoreEtag('widget', ['content' => ['value' => 'x', 'exists' => true]]),
@@ -444,6 +479,84 @@ namespace {
     check('an absent field is removed again', array_key_exists('content', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']), false);
     $snapshots->writeFields('widget', 'builderwidget-2', 'widget', ['content' => ['exists' => true, 'value' => '{broken']]);
     check('a broken value is written back as it was', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], '{broken');
+
+    echo "\n=== targets and snapshots a restore must not trust ===\n";
+
+    // update_post_meta() on a revision writes the parent post's meta.
+    $db = freshTable();
+    $revisionMeta = json_encode(page('Revision'), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $GLOBALS['test_posts'][20] = (object) ['ID' => 20, 'post_title' => 'Revision', 'post_type' => 'revision', 'post_parent' => 7, 'post_status' => 'inherit', 'post_content' => ''];
+    $GLOBALS['test_meta'][20] = ['yootheme_page' => $revisionMeta];
+    $read = $helper->resolveTarget(['post_id' => 20]);
+    $refused = updateText(['post_id' => 20], (string) ($read['etag'] ?? ''), 'Through the revision');
+    check('a write to a revision is refused before any snapshot', [$refused['code'] ?? null, count($db->rows)], ['revision_not_writable', 0]);
+    check('and its meta is untouched', $GLOBALS['test_meta'][20]['yootheme_page'], $revisionMeta);
+    $forged = (new LayoutSnapshotStore())->insert('post', '20', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => 'x']]]);
+    check('so is a restore onto one', restore($forged['id'], 'x', true)['code'] ?? null, 'revision_not_writable');
+
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = $widgetContent;
+    $unreadable = [
+        'a field its kind does not hold' => ['widget', 'builderwidget-2', 'widget', ['wrong_field' => ['exists' => true, 'value' => 'x']]],
+        'a template layout that is not an array' => ['template', 'tpl1', 'template', ['layout' => ['exists' => true, 'value' => 'x']]],
+        'post_content marked absent' => ['post', '8', 'post_content', ['post_content' => ['exists' => false, 'value' => null]]],
+        'an absent field with a value' => ['widget', 'builderwidget-2', 'widget', ['content' => ['exists' => false, 'value' => 'x']]],
+        'a kind that is not its storage' => ['widget', 'builderwidget-2', 'template', ['layout' => ['exists' => true, 'value' => []]]],
+        'a meta key YOOtheme does not read' => ['post', '7', 'post_meta', ['other_meta' => ['exists' => true, 'value' => 'x']]],
+        'an extra key in a field' => ['widget', 'builderwidget-2', 'widget', ['content' => ['exists' => true, 'value' => 'x', 'more' => 1]]],
+    ];
+
+    foreach ($unreadable as $label => [$storage, $targetId, $kind, $fields]) {
+        $id = (new LayoutSnapshotStore())->insert($storage, $targetId, $kind, 't', null, null, ['fields' => $fields])['id'];
+        check("snapshot_unreadable: {$label}", restore($id, 'x', false)['code'] ?? null, 'snapshot_unreadable');
+    }
+
+    check('and the widget was not touched', $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'], $widgetContent);
+
+    echo "\n=== exact values, formatting, failures ===\n";
+
+    // A layout kept in meta as an array, with a float JSON would print as 1.
+    $db = freshTable();
+    $arrayLayout = page('Array meta');
+    $arrayLayout['children'][0]['props']['opacity'] = 1.0;
+    $GLOBALS['test_posts'][21] = (object) ['ID' => 21, 'post_title' => 'Array', 'post_type' => 'page', 'post_status' => 'publish', 'post_content' => ''];
+    $GLOBALS['test_meta'][21] = ['yootheme_page' => $arrayLayout];
+    $read = $helper->resolveTarget(['post_id' => 21]);
+    $write = updateText(['post_id' => 21], $read['etag'], 'Array change');
+    $done = restore($write['snapshot_id'], (string) snapshotsFor(['post_id' => 21])[0]['restore_etag'], false);
+    check('a meta array comes back with 1.0 still a float', [$done['restored'] ?? null, $GLOBALS['test_meta'][21]['yootheme_page'] === $arrayLayout], [true, true]);
+    $object = (new LayoutSnapshotStore())->insert('post', '21', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => ['o' => new stdClass()]]]]);
+    check('a value JSON cannot keep exactly is refused, so the write is not made', $object['code'] ?? null, 'snapshot_failed');
+
+    // The same layout saved compact where it was indented: written, not a failure.
+    $db = freshTable();
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = json_encode(page('Same text'), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $read = $helper->resolveTarget(['widget_id' => 'builderwidget-2']);
+    $same = updateText(['widget_id' => 'builderwidget-2'], $read['etag'], 'Same text');
+    check('the same layout with other formatting is written', [$same['code'] ?? null, $db->rows[$same['snapshot_id'] ?? 0]['outcome'] ?? null], [null, 'written']);
+
+    // An exception after the snapshot: the caller still gets its id, and the snapshot says uncertain.
+    $db = freshTable();
+    $GLOBALS['test_meta'][7] = ['yootheme_page' => $raw];
+    $read = $helper->resolveTarget(['post_id' => 7]);
+    $GLOBALS['test_meta_throw'] = true;
+    $thrown = updateText(['post_id' => 7], $read['etag'], 'Never saved');
+    $GLOBALS['test_meta_throw'] = false;
+    check('an exception in the write returns the snapshot_id', [$thrown['code'] ?? null, is_int($thrown['snapshot_id'] ?? null)], ['write_failed', true]);
+    check('and leaves the snapshot uncertain', $db->rows[$thrown['snapshot_id']]['outcome'] ?? null, 'uncertain');
+    $GLOBALS['test_meta_throw'] = true;
+    $thrownRestore = restore($thrown['snapshot_id'], (string) snapshotsFor(['post_id' => 7])[0]['restore_etag'], false);
+    $GLOBALS['test_meta_throw'] = false;
+    check('so does an exception in a restore', [$thrownRestore['code'] ?? null, $db->rows[$thrownRestore['snapshot_id'] ?? 0]['outcome'] ?? null], ['write_failed', 'uncertain']);
+
+    echo "\n=== table repair ===\n";
+
+    $db = freshTable();
+    $db->installed = false;
+    $GLOBALS['test_options'][LayoutSnapshotStore::SCHEMA_OPTION] = LayoutSnapshotStore::SCHEMA_VERSION;
+    LayoutSnapshotStore::maybeInstall();
+    check('a request trusts the version option and does not run dbDelta', $db->installed, false);
+    LayoutSnapshotStore::maybeInstall(true);
+    check('activation rebuilds a table missing behind the version option', [$db->installed, LayoutSnapshotStore::isAvailable()], [true, true]);
 
     echo "\n=== no table ===\n";
 

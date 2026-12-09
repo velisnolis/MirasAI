@@ -197,27 +197,49 @@ class TemplateWidgetTranslateTool extends AbstractTool
             }
         }
 
-        if (!$dryRun) {
-            $widgets[$targetWidgetId] = $targetWidget;
-            update_option('widget_builderwidget', $widgets, false);
+        $cache = ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run'];
+        $targetEtag = $helper->etag($targetWidget);
+        $check = null;
 
-            if ($willInsertSidebar && $sidebarPlacement !== null) {
-                $sidebars = $this->insertWidgetAfter($sidebars, $sidebarPlacement['sidebar'], $sidebarPlacement['index'], $targetWidgetKey);
-                update_option('sidebars_widgets', $sidebars, false);
+        try {
+            if (!$dryRun) {
+                $widgets[$targetWidgetId] = $targetWidget;
+                update_option('widget_builderwidget', $widgets, false);
+
+                if ($willInsertSidebar && $sidebarPlacement !== null) {
+                    $sidebars = $this->insertWidgetAfter($sidebars, $sidebarPlacement['sidebar'], $sidebarPlacement['index'], $targetWidgetKey);
+                    update_option('sidebars_widgets', $sidebars, false);
+                }
+
+                $cache = $helper->invalidateBuilderCache();
             }
+
+            if ($snapshots !== null && $begun !== null) {
+                // The content is checked by finishWrite(); the title and language fields here.
+                $saved = $helper->loadBuilderWidgets()[$targetWidgetId] ?? null;
+                $check = $snapshots->finishWrite(
+                    $begun,
+                    $translatedLayout['layout'],
+                    [],
+                    is_array($saved) && LayoutSnapshotMath::restFingerprint($saved, 'content') === LayoutSnapshotMath::restFingerprint($targetWidget, 'content'),
+                );
+            }
+        } catch (\Throwable $exception) {
+            if ($snapshots === null || $begun === null) {
+                throw $exception;
+            }
+
+            $snapshots->abandon($begun);
+
+            return [
+                'error' => 'The translated widget write failed: ' . $exception->getMessage() . ' It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous content back.',
+                'code' => 'write_failed',
+                'target_widget_id' => $targetWidgetId,
+                'snapshot_id' => $begun['snapshot_id'],
+            ];
         }
 
-        $cache = $dryRun
-            ? ['cleared' => false, 'groups' => [], 'failures' => [], 'reason' => 'dry_run']
-            : $helper->invalidateBuilderCache();
-        $targetEtag = $helper->etag($targetWidget);
-
-        if ($snapshots !== null && $begun !== null) {
-            $check = $snapshots->finishWrite(
-                $begun,
-                !LayoutSnapshotMath::sameFields($begun['fields'], ['content' => ['exists' => true, 'value' => $targetWidget['content'] ?? null]]),
-            );
-
+        if ($check !== null && $begun !== null) {
             if (!$check['written']) {
                 return [
                     'error' => 'The translated widget did not read back as written. It may be partly saved; template/snapshot-restore with this snapshot_id puts the previous content back.',

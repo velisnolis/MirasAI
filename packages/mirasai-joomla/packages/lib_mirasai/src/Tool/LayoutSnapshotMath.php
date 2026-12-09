@@ -30,13 +30,14 @@ final class LayoutSnapshotMath
     public const OUTCOME_UNCERTAIN = 'uncertain';
 
     /**
-     * JSON with the keys of every object sorted, so the same value always gives the same text.
+     * JSON with the keys of every object sorted, so the same value always gives the same text. 1.0 and 1 stay
+     * apart: a restore that turns one into the other has not restored the value.
      *
      * @param mixed $value
      */
     public static function canonical($value): string
     {
-        $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $encoded = json_encode(self::sortKeys($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
         return is_string($encoded) ? $encoded : '';
     }

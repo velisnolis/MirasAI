@@ -72,10 +72,15 @@ final class LayoutSnapshotStore
             return ['error' => "Target id {$targetId} cannot be stored in a snapshot.", 'code' => 'snapshot_failed'];
         }
 
-        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
         if (!is_string($encoded)) {
             return ['error' => 'The layout could not be encoded for its snapshot.', 'code' => 'snapshot_failed'];
+        }
+
+        // A value JSON cannot hold exactly (an object, 1.0 read back as 1) would not restore as it was.
+        if (json_decode($encoded, true) !== $payload) {
+            return ['error' => 'The layout holds values a snapshot cannot keep exactly, so the write was not made.', 'code' => 'snapshot_failed'];
         }
 
         $limit = $this->payloadLimit();
@@ -128,7 +133,7 @@ final class LayoutSnapshotStore
 
         if ($payloadChanges !== []) {
             $current = $this->get($id, true);
-            $encoded = $current === null ? false : json_encode(array_replace_recursive($current['payload'], $payloadChanges), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $encoded = $current === null ? false : json_encode(array_replace_recursive($current['payload'], $payloadChanges), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
             if (is_string($encoded)) {
                 $row->payload = $encoded;

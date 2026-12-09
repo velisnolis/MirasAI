@@ -91,8 +91,14 @@ class TemplateSnapshotRestoreTool extends AbstractTool
         $fields = is_array($row['payload']['fields'] ?? null) ? $row['payload']['fields'] : [];
         $postStorage = $storage === 'post' ? LayoutSnapshots::snapshotPostStorage($kind, is_string(array_key_first($fields)) ? array_key_first($fields) : null) : null;
 
-        if ($fields === [] || !self::wellFormed($fields) || ($storage === 'post' && $postStorage === null)) {
+        if (!LayoutSnapshots::validFields($storage, $kind, $fields) || ($storage === 'post' && $postStorage === null)) {
             return ['error' => "Snapshot {$snapshotId} cannot be read.", 'code' => 'snapshot_unreadable'];
+        }
+
+        $refused = $snapshots->refusal($storage, $targetId);
+
+        if ($refused !== null) {
+            return $refused;
         }
 
         $current = $snapshots->capture($storage, $targetId, $postStorage);
@@ -139,17 +145,16 @@ class TemplateSnapshotRestoreTool extends AbstractTool
 
         try {
             $cache = $snapshots->writeFields($storage, $targetId, $kind, $fields);
+            $check = $snapshots->finishRestore($begun, $fields);
         } catch (\Throwable $exception) {
-            $snapshots->finishRestore($begun, $fields);
+            $snapshots->abandon($begun);
 
             return [
-                'error' => 'The restore failed: ' . $exception->getMessage(),
+                'error' => 'The restore failed: ' . $exception->getMessage() . ' It may be partly saved; snapshot_id is the snapshot of the state before this restore.',
                 'code' => 'write_failed',
                 'snapshot_id' => $begun['snapshot_id'],
             ];
         }
-
-        $check = $snapshots->finishRestore($begun, $fields);
 
         if (isset($cache['error'])) {
             return $cache + ['snapshot_id' => $begun['snapshot_id']];
@@ -247,19 +252,5 @@ class TemplateSnapshotRestoreTool extends AbstractTool
         }
 
         return $preview;
-    }
-
-    /**
-     * @param array<mixed> $fields
-     */
-    private static function wellFormed(array $fields): bool
-    {
-        foreach ($fields as $name => $field) {
-            if (!is_string($name) || !is_array($field) || !is_bool($field['exists'] ?? null) || !array_key_exists('value', $field)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

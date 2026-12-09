@@ -88,9 +88,53 @@ final class LayoutSnapshots
         return null;
     }
 
-    /** The etag the element tools check for this target, or null when the target is gone. */
+    /**
+     * Whether a snapshot's fields are exactly what its kind holds: the field names, exists flags and value types
+     * a restore of that kind writes. Anything else is unreadable and nothing is written.
+     *
+     * @param array<mixed> $fields
+     */
+    public static function validFields(string $storage, string $kind, array $fields): bool
+    {
+        $names = match (true) {
+            $storage === 'template' && $kind === 'template' => ['layout'],
+            $storage === 'article' && $kind === 'article' => ['fulltext', 'introtext'],
+            $storage === 'module' && $kind === 'module' => ['content'],
+            default => null,
+        };
+
+        if ($names === null || array_keys($fields) !== $names) {
+            return false;
+        }
+
+        foreach ($fields as $field) {
+            if (!is_array($field) || count($field) !== 2 || !is_bool($field['exists'] ?? null) || !array_key_exists('value', $field)) {
+                return false;
+            }
+
+            if ($kind === 'template'
+                ? ($field['exists'] ? !is_array($field['value']) : $field['value'] !== null)
+                : (!$field['exists'] || !is_string($field['value']))
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The etag the element tools check for this target, or null when they give none: the target is gone or holds
+     * no layout they can read.
+     */
     public function readEtag(string $storage, string $targetId): ?string
     {
+        $captured = $this->capture($storage, $targetId);
+
+        if ($captured === null || $this->decodeLayout($captured['kind'], $captured['fields']) === null) {
+            return null;
+        }
+
         if ($storage === 'template') {
             $record = $this->helper->loadTemplates()[$targetId] ?? null;
 
@@ -157,21 +201,26 @@ final class LayoutSnapshots
     }
 
     /**
-     * After a layout write: did it land? A write that should have changed the target and left it as it was, a
-     * target whose layout can no longer be read, or a layout turned back into the old one is uncertain.
+     * After a layout write: did it land? A write that should have changed the layout and left it as it was, a
+     * target whose layout can no longer be read, a layout turned back into the old one, or a record the caller
+     * found not as written is uncertain. Only the layout counts as a change: the same layout saved with other
+     * formatting (a module turned from a comment into raw JSON) is written.
      *
      * @param array<string, mixed> $begun from begin()
+     * @param array<string, mixed> $intendedLayout the layout the write meant to save
      * @param array<string, mixed> $payloadChanges merged into the snapshot payload
+     * @param bool $recordWritten false when the caller's own read-back of the rest of the record failed
      * @return array{written: bool, etag_after: string|null}
      */
-    public function finishWrite(array $begun, bool $changeExpected, array $payloadChanges = []): array
+    public function finishWrite(array $begun, array $intendedLayout, array $payloadChanges = [], bool $recordWritten = true): array
     {
+        $before = $this->decodeLayout($begun['kind'], $begun['fields']);
+        $changeExpected = $before === null || LayoutSnapshotMath::canonical($before) !== LayoutSnapshotMath::canonical($intendedLayout);
         $after = $this->capture($begun['storage'], $begun['target_id']);
         $etag = $this->readEtag($begun['storage'], $begun['target_id']);
-        $written = $after !== null && $etag !== null;
+        $written = $recordWritten && $after !== null && $etag !== null;
 
         if ($written && $changeExpected) {
-            $before = $this->decodeLayout($begun['kind'], $begun['fields']);
             $now = $this->decodeLayout($after['kind'], $after['fields']);
 
             if ($now === null
@@ -271,6 +320,21 @@ final class LayoutSnapshots
     }
 
     /**
+     * After an exception between begin() and the end of the write: mark the snapshot uncertain, if the database
+     * still answers. The caller returns the snapshot_id either way.
+     *
+     * @param array<string, mixed> $begun from begin()
+     */
+    public function abandon(array $begun): void
+    {
+        try {
+            $this->store->finish((int) $begun['snapshot_id'], LayoutSnapshotMath::OUTCOME_UNCERTAIN, null);
+        } catch (\Throwable) {
+            // The row stays pending, which snapshot-list reports as such.
+        }
+    }
+
+    /**
      * @param array<string, mixed> $begun
      * @param array<string, mixed> $payloadChanges
      * @return array{written: bool, etag_after: string|null}
@@ -283,7 +347,12 @@ final class LayoutSnapshots
             $etagAfter,
             $payloadChanges,
         );
-        $this->store->purge($begun['storage'], $begun['target_id']);
+
+        try {
+            $this->store->purge($begun['storage'], $begun['target_id']);
+        } catch (\Throwable) {
+            // Retention is best effort: the next write purges again.
+        }
 
         return ['written' => $written, 'etag_after' => $etagAfter];
     }

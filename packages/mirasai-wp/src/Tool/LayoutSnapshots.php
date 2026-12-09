@@ -131,6 +131,67 @@ final class LayoutSnapshots
         ];
     }
 
+    /**
+     * Why this target cannot be written or restored here, or null. A revision is refused: update_post_meta() saves
+     * a revision's meta on its parent post, so the write would change the published page, not the snapshot's target.
+     *
+     * @return array{error: string, code: string}|null
+     */
+    public function refusal(string $storage, string $targetId): ?array
+    {
+        if ($storage !== 'post') {
+            return null;
+        }
+
+        $post = (int) $targetId > 0 ? get_post((int) $targetId) : null;
+
+        return $post !== null && ($post->post_type ?? '') === 'revision'
+            ? ['error' => "Post {$targetId} is a revision. WordPress saves a revision's meta on its parent post; edit the parent post instead.", 'code' => 'revision_not_writable']
+            : null;
+    }
+
+    /**
+     * Whether a snapshot's fields are exactly what its kind holds: the field names, exists flags and value types
+     * a restore of that kind writes. Anything else is unreadable and nothing is written.
+     *
+     * @param array<mixed> $fields
+     */
+    public static function validFields(string $storage, string $kind, array $fields): bool
+    {
+        $first = array_key_first($fields);
+        $names = match (true) {
+            $storage === 'template' && $kind === 'template' => ['layout'],
+            $storage === 'widget' && $kind === 'widget' => ['content'],
+            $storage === 'post' && $kind === 'post_content' => ['post_content'],
+            $storage === 'post' && $kind === 'post_meta' && in_array($first, YoothemeWpHelper::POST_LAYOUT_META_KEYS, true) => [$first],
+            default => null,
+        };
+
+        if ($names === null || array_keys($fields) !== $names) {
+            return false;
+        }
+
+        foreach ($fields as $field) {
+            if (!is_array($field) || count($field) !== 2 || !is_bool($field['exists'] ?? null) || !array_key_exists('value', $field)) {
+                return false;
+            }
+
+            $value = $field['value'];
+            $typed = match ($kind) {
+                'template' => is_array($value),
+                'widget', 'post_content' => is_string($value),
+                default => is_string($value) || is_array($value),
+            };
+
+            if ($field['exists'] ? !$typed : $value !== null) {
+                return false;
+            }
+        }
+
+        // post_content always exists.
+        return $kind !== 'post_content' || $fields['post_content']['exists'];
+    }
+
     /** The etag template/read and template/element-list give for this target, or null when they give none. */
     public function readEtag(string $storage, string $targetId): ?string
     {
@@ -153,6 +214,12 @@ final class LayoutSnapshots
      */
     public function begin(string $storage, string $targetId, string $tool, ?string $postStorage = null, array $extra = []): array
     {
+        $refused = $this->refusal($storage, $targetId);
+
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $captured = $this->capture($storage, $targetId, $postStorage);
 
         if ($captured === null) {
@@ -189,26 +256,31 @@ final class LayoutSnapshots
     }
 
     /**
-     * After a layout write: did it land? A write that should have changed the target and left it as it was, a
-     * target whose layout can no longer be read where it was written, or a layout a filter turned back into the
-     * old one is uncertain. Changes made by CMS filters are otherwise accepted, and etag_after is what was saved.
+     * After a layout write: did it land? A write that should have changed the layout and left it as it was, a
+     * target whose layout can no longer be read where it was written, a layout a filter turned back into the old
+     * one, or a record the caller found not as written is uncertain. Changes made by CMS filters are otherwise
+     * accepted, and etag_after is what was saved. Only the layout counts as a change: the same layout saved with
+     * other formatting is written.
      *
      * @param array<string, mixed> $begun from begin()
+     * @param array<string, mixed> $intendedLayout the layout the write meant to save
      * @param array<string, mixed> $payloadChanges merged into the snapshot payload
+     * @param bool $recordWritten false when the caller's own read-back of the rest of the record failed
      * @return array{written: bool, etag_after: string|null}
      */
-    public function finishWrite(array $begun, bool $changeExpected, array $payloadChanges = []): array
+    public function finishWrite(array $begun, array $intendedLayout, array $payloadChanges = [], bool $recordWritten = true): array
     {
+        $before = $this->decodeLayout($begun['kind'], $begun['fields']);
+        $changeExpected = $before === null || LayoutSnapshotMath::canonical($before) !== LayoutSnapshotMath::canonical($intendedLayout);
         $after = $this->capture($begun['storage'], $begun['target_id'], $begun['post_storage']);
         $etag = $this->readEtag($begun['storage'], $begun['target_id']);
-        $written = $after !== null && $etag !== null;
+        $written = $recordWritten && $after !== null && $etag !== null;
 
         if ($written && $begun['storage'] === 'post' && $this->activePostStorage((int) $begun['target_id']) !== $begun['post_storage']) {
             $written = false;
         }
 
         if ($written && $changeExpected) {
-            $before = $this->decodeLayout($begun['kind'], $begun['fields']);
             $now = $this->decodeLayout($after['kind'], $after['fields']);
 
             if (LayoutSnapshotMath::sameFields($begun['fields'], $after['fields'])
@@ -328,6 +400,21 @@ final class LayoutSnapshots
     }
 
     /**
+     * After an exception between begin() and the end of the write: mark the snapshot uncertain, if the database
+     * still answers. The caller returns the snapshot_id either way.
+     *
+     * @param array<string, mixed> $begun from begin()
+     */
+    public function abandon(array $begun): void
+    {
+        try {
+            $this->store->finish((int) $begun['snapshot_id'], LayoutSnapshotMath::OUTCOME_UNCERTAIN, null);
+        } catch (\Throwable) {
+            // The row stays pending, which snapshot-list reports as such.
+        }
+    }
+
+    /**
      * @param array<string, mixed> $begun
      * @param array<string, mixed> $payloadChanges
      * @return array{written: bool, etag_after: string|null}
@@ -340,7 +427,12 @@ final class LayoutSnapshots
             $etagAfter,
             $payloadChanges,
         );
-        $this->store->purge($begun['storage'], $begun['target_id']);
+
+        try {
+            $this->store->purge($begun['storage'], $begun['target_id']);
+        } catch (\Throwable) {
+            // Retention is best effort: the next write purges again.
+        }
 
         return ['written' => $written, 'etag_after' => $etagAfter];
     }

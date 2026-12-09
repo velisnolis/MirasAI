@@ -128,7 +128,9 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
     ho va confirmar, un avís: la restauració no desfà aquell canvi de l'origen
     (i, si la verificació va fallar, que no se sap si es va fer);
   - el recompte d'elements per tipus, abans i després.
-- **Rebutja:** una còpia vençuda (`snapshot_expired`), un destí que no existeix
+- **Rebutja:** una còpia que no té exactament els camps del seu `kind`, amb
+  `exists` booleà i el tipus que aquell camp desa (`snapshot_unreadable`, abans
+  de tocar res), una revisió de WordPress (`revision_not_writable`), una còpia vençuda (`snapshot_expired`), un destí que no existeix
   (`target_not_found`), un `if_match` que no és el `restore_etag` actual
   (`stale_etag`) i, a WordPress, una entrada on el suport de la còpia no
   tornaria a ser l'actiu després de restaurar (`storage_changed`). La regla
@@ -175,9 +177,12 @@ No hi ha `snapshot-read` a la v1.
 2. Just abans d'escriure (on les eines ja rellegeixen el destí), es llegeixen
    els camps bruts del destí i l'ETag que en dona el lector d'aquell destí (el
    mateix que tornen `template/read` o `template/element-list`), que és
-   l'`etag_before`. És `NULL` només quan el lector no en dona cap (a WordPress,
-   un widget o una entrada sense layout llegible); una plantilla de Joomla sense
-   `layout` sí que en té, perquè l'ETag és del registre.
+   l'`etag_before`. És `NULL` quan el lector no en dona cap: un destí sense
+   layout llegible, als dos hosts (a Joomla, `template/element-list` tampoc no
+   llegeix una plantilla, un article o un mòdul sense layout). A WordPress, una
+   revisió es rebutja aquí (`revision_not_writable`): `update_post_meta()` desa
+   la meta d'una revisió a l'entrada mare, i l'escriptura canviaria la pàgina
+   publicada, no el destí de la còpia.
 3. **S'insereix la còpia** amb `outcome = pending`. Si no es pot inserir,
    l'eina no escriu i torna `snapshot_failed` amb el motiu.
 4. S'escriu el destí.
@@ -187,6 +192,10 @@ No hi ha `snapshot-read` a la v1.
    `template/translate`, també la plantilla d'origen quan se n'ha acotat
    l'idioma. `wp_update_post()` ja torna `WP_Error`; a Joomla, l'`UPDATE` llança
    una excepció. Es rellegeixen els camps del destí i:
+   - només compta com a canvi el layout descodificat: si el layout que es vol
+     desar és el mateix que el de la còpia, l'escriptura no ha de canviar res,
+     encara que el text JSON surti amb un altre format (un widget indentat que
+     es desa compacte, un mòdul que passa de comentari a JSON cru);
    - si l'escriptura havia de canviar-los i continuen iguals que a la còpia,
      l'escriptura no s'ha desat: `outcome = uncertain` i error
      `write_not_persisted` amb l'`snapshot_id` (així es detecta també un
@@ -204,13 +213,19 @@ No hi ha `snapshot-read` a la v1.
      `new_etag` és el valor calculat abans d'escriure
      (`AbstractTemplateElementWriteTool`); el `dry_run` el continua calculant
      així;
-   - a `template/translate`, a més, es comprova la plantilla d'origen quan se
-     n'havia d'acotar l'idioma, i es desa a la còpia si s'ha confirmat.
+   - a `template/translate` i `widget-translate`, a més, es rellegeix la resta
+     del registre de destí (nom, idioma, condicions: la mateixa empremta que
+     `partial_restore`) i, a `template/translate`, la plantilla d'origen quan
+     se n'havia d'acotar l'idioma. Si alguna cosa no és com s'ha escrit,
+     `outcome = uncertain` i `write_not_persisted`; l'acotament confirmat es
+     desa a la còpia.
 6. Purga de retenció.
 
 **La còpia no s'esborra mai perquè l'escriptura falli.** Si el pas 4 o el 5
 fallen, la còpia queda amb `outcome = uncertain` i la resposta d'error porta
-l'`snapshot_id`. Una fallada en buidar la memòria cau o regenerar el text pla
+l'`snapshot_id`; també quan salta una excepció després d'inserir-la
+(`write_failed`), si la base de dades encara respon per marcar-la. Una fallada
+de la purga no fa fallar l'escriptura: la següent purga ho torna a provar. Una fallada en buidar la memòria cau o regenerar el text pla
 no toca la còpia. L'ETag i l'estat són camps separats: `etag_after` pot ser
 `NULL` amb `outcome = written` si el destí ha quedat sense layout llegible.
 
@@ -255,7 +270,12 @@ genera un `ADD COLUMN`.
   `partial_restore` (només plantilles i widgets).
 - `payload`: JSON amb els camps de la taula «Què es copia» i, per a cadascun,
   si existia; per a `template/translate`, també la clau de la plantilla
-  d'origen i si se n'havia d'acotar l'idioma (i si es va confirmar).
+  d'origen i si se n'havia d'acotar l'idioma (i si es va confirmar). Es
+  codifica amb `JSON_PRESERVE_ZERO_FRACTION` i, abans d'inserir-lo, es
+  comprova que es descodifica exactament igual: un valor que el JSON no pot
+  guardar tal qual (un objecte dins d'una meta desada com a array) torna
+  `snapshot_failed` i l'escriptura no es fa. El JSON canònic de `restore_etag`
+  i de les comparacions també distingeix `1.0` d'`1`.
 - `created_at`: sempre UTC, escrit i comparat des de PHP.
 - Les claus són ASCII binari: l'índex `target` fa 120 bytes i dues claus que
   PHP distingeix per majúscules no es barregen. Si un `target_id` no és ASCII o
@@ -286,7 +306,9 @@ La taula no es crea mai durant una escriptura de layout:
   (les actualitzacions automàtiques no criden el hook d'activació). La versió
   es desa només després de comprovar que la taula existeix amb les columnes
   esperades; si `dbDelta()` falla, es torna a provar al cap de 10 minuts (no a
-  cada petició), o tot seguit en reactivar el plugin. `uninstall.php` esborra la
+  cada petició), o tot seguit en reactivar el plugin. Reactivar-lo també torna
+  a crear la taula quan l'opció de versió hi és però la taula no (una migració
+  que copia `wp_options` i se la deixa). `uninstall.php` esborra la
   taula i l'opció; en un multilloc, de cada lloc.
 - **En temps d'execució**, si la taula no hi és, les escriptures que han de
   deixar còpia tornen `snapshot_failed` amb `fix` (reinstal·lar o actualitzar

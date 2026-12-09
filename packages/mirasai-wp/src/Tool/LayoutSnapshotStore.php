@@ -72,11 +72,16 @@ final class LayoutSnapshotStore
 
     /**
      * Create or upgrade the table when the stored schema version differs. The version is saved only once the
-     * table answers with every column, so a failed dbDelta() is retried later; $force (activation) retries now.
+     * table answers with every column, so a failed dbDelta() is retried later; $force (activation) retries now,
+     * and also repairs a table that is missing while the version option says it is there (a partial migration).
      */
     public static function maybeInstall(bool $force = false): void
     {
-        if (!function_exists('get_option') || get_option(self::SCHEMA_OPTION) === self::SCHEMA_VERSION) {
+        if (!function_exists('get_option')) {
+            return;
+        }
+
+        if (get_option(self::SCHEMA_OPTION) === self::SCHEMA_VERSION && (!$force || self::isAvailable())) {
             return;
         }
 
@@ -160,10 +165,15 @@ final class LayoutSnapshotStore
             return ['error' => "Target id {$targetId} cannot be stored in a snapshot.", 'code' => 'snapshot_failed'];
         }
 
-        $encoded = wp_json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $encoded = wp_json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
         if (!is_string($encoded)) {
             return ['error' => 'The layout could not be encoded for its snapshot.', 'code' => 'snapshot_failed'];
+        }
+
+        // A value JSON cannot hold exactly (an object, 1.0 read back as 1) would not restore as it was.
+        if (json_decode($encoded, true) !== $payload) {
+            return ['error' => 'The layout holds values a snapshot cannot keep exactly, so the write was not made.', 'code' => 'snapshot_failed'];
         }
 
         $limit = $this->payloadLimit();
@@ -215,7 +225,7 @@ final class LayoutSnapshotStore
             $row = $this->get($id, true);
 
             if ($row !== null) {
-                $encoded = wp_json_encode(array_replace_recursive($row['payload'], $payloadChanges), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $encoded = wp_json_encode(array_replace_recursive($row['payload'], $payloadChanges), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
 
                 if (is_string($encoded)) {
                     $data['payload'] = $encoded;
