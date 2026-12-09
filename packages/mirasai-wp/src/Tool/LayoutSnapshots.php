@@ -210,13 +210,15 @@ final class LayoutSnapshots
      * Save the pending snapshot of a target, right before the write.
      *
      * @param array<string, mixed> $extra more payload, e.g. the source of a template translation
-     * @return array<string, mixed> the begun snapshot to pass to finishWrite(), or an error
-     */
-    /**
      * Restores only: $expectedStored is storedFingerprint() from the restore's first check, and $expectedRestoreEtag
-     * the restore_etag the target must still have. Both are checked before a snapshot row is added, so a mismatch is
-     * stale_etag and leaves no row, and retention cannot purge the snapshot being restored. The fingerprint catches a
-     * save made by another request since that check even when this request still has the old value cached.
+     * the restore_etag the target must still have. They are checked before a snapshot row is added, so a mismatch is
+     * stale_etag and leaves no row, and retention cannot purge the snapshot being restored. The stored rows must
+     * still match the fingerprint, which catches a save made by another request since that check, and this request's
+     * cached copy must match the stored rows, which catches one made before it: the ETag, the snapshot and the write
+     * all read that cached copy.
+     *
+     * @param array<string, mixed> $extra more payload, e.g. the source of a template translation
+     * @return array<string, mixed> the begun snapshot to pass to finishWrite(), or an error
      */
     public function begin(
         string $storage,
@@ -233,11 +235,22 @@ final class LayoutSnapshots
             return $refused;
         }
 
-        if ($expectedStored !== null && !hash_equals($expectedStored, $this->storedFingerprint($storage, $targetId))) {
-            return [
-                'error' => 'The target was saved again while the restore was being prepared. Nothing was written. Run the dry run again for a fresh restore_etag.',
-                'code' => 'stale_etag',
-            ];
+        if ($expectedStored !== null) {
+            $rows = $this->storedRows($storage, $targetId);
+
+            if (!hash_equals($expectedStored, hash('sha256', serialize($rows)))) {
+                return [
+                    'error' => 'The target was saved again while the restore was being prepared. Nothing was written. Run the dry run again for a fresh restore_etag.',
+                    'code' => 'stale_etag',
+                ];
+            }
+
+            if (!$this->cacheMatchesStored($storage, $targetId, $rows)) {
+                return [
+                    'error' => 'The target was saved by another request after this one read it. Nothing was written. Run the dry run again for a fresh restore_etag.',
+                    'code' => 'stale_etag',
+                ];
+            }
         }
 
         $captured = $this->capture($storage, $targetId, $postStorage);
@@ -442,41 +455,21 @@ final class LayoutSnapshots
     }
 
     /**
+     * A fingerprint of the rows that hold the target, read with $wpdb past every object cache. Persistent cache
+     * drop-ins differ in what they keep per request and in what a runtime flush does, so the restore compares the
+     * database itself rather than refreshing a cache.
+     */
+    public function storedFingerprint(string $storage, string $targetId): string
+    {
+        return hash('sha256', serialize($this->storedRows($storage, $targetId)));
+    }
+
+    /**
      * After an exception between begin() and the end of the write: mark the snapshot uncertain and purge, if the
      * database still answers. The caller returns the snapshot_id either way.
      *
      * @param array<string, mixed> $begun from begin()
      */
-    /**
-     * A fingerprint of the rows that hold the target, read with $wpdb past every object cache: the option, or
-     * post_content and the post's layout meta rows. Persistent cache drop-ins differ in what they keep per request
-     * and in what a runtime flush does, so the restore compares the database itself rather than refreshing a cache.
-     */
-    public function storedFingerprint(string $storage, string $targetId): string
-    {
-        global $wpdb;
-
-        if ($storage === 'post') {
-            $keys = YoothemeWpHelper::POST_LAYOUT_META_KEYS;
-            $placeholders = implode(', ', array_fill(0, count($keys), '%s'));
-            $stored = [
-                $wpdb->get_var($wpdb->prepare("SELECT post_content FROM {$wpdb->posts} WHERE ID = %d", (int) $targetId)),
-                $wpdb->get_col($wpdb->prepare(
-                    "SELECT CONCAT(meta_id, ':', meta_key, ':', meta_value) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key IN ({$placeholders}) ORDER BY meta_id",
-                    (int) $targetId,
-                    ...$keys,
-                )),
-            ];
-        } else {
-            $stored = $wpdb->get_var($wpdb->prepare(
-                "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1",
-                $storage === 'template' ? 'yootheme' : 'widget_builderwidget',
-            ));
-        }
-
-        return hash('sha256', serialize($stored));
-    }
-
     public function abandon(array $begun): void
     {
         try {
@@ -490,6 +483,81 @@ final class LayoutSnapshots
         } catch (\Throwable) {
             // Retention is best effort: the next write purges again.
         }
+    }
+
+    /**
+     * The rows that hold the target, as the database stores them: the option value, or post_content and the post's
+     * layout meta rows (meta_id, meta_key, meta_value) in meta_id order.
+     *
+     * @return array<string, mixed>
+     */
+    private function storedRows(string $storage, string $targetId): array
+    {
+        global $wpdb;
+
+        if ($storage !== 'post') {
+            return ['option' => $wpdb->get_var($wpdb->prepare(
+                "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1",
+                $storage === 'template' ? 'yootheme' : 'widget_builderwidget',
+            ))];
+        }
+
+        $keys = YoothemeWpHelper::POST_LAYOUT_META_KEYS;
+        $placeholders = implode(', ', array_fill(0, count($keys), '%s'));
+        $meta = $wpdb->get_col($wpdb->prepare(
+            "SELECT CONCAT(meta_id, ':', meta_key, ':', meta_value) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key IN ({$placeholders}) ORDER BY meta_id",
+            (int) $targetId,
+            ...$keys,
+        ));
+
+        return [
+            'post_content' => $wpdb->get_var($wpdb->prepare("SELECT post_content FROM {$wpdb->posts} WHERE ID = %d", (int) $targetId)),
+            // No layout meta key holds a colon, so the first two split off the id and the key.
+            'meta' => array_map(static fn (string $row): array => explode(':', $row, 3), $meta),
+        ];
+    }
+
+    /**
+     * Whether this request's cached copy of the target, what get_option(), get_post() and get_post_meta() return,
+     * holds the values of the stored rows. Compared unserialized, as WordPress returns them.
+     *
+     * @param array<string, mixed> $rows from storedRows()
+     */
+    private function cacheMatchesStored(string $storage, string $targetId, array $rows): bool
+    {
+        if ($storage !== 'post') {
+            $cached = get_option($storage === 'template' ? 'yootheme' : 'widget_builderwidget', null);
+
+            return $rows['option'] === null
+                ? $cached === null
+                : serialize($cached) === serialize(maybe_unserialize($rows['option']));
+        }
+
+        $post = get_post((int) $targetId);
+
+        if ($post === null || $rows['post_content'] === null) {
+            return $post === null && $rows['post_content'] === null;
+        }
+
+        if ((string) $post->post_content !== $rows['post_content']) {
+            return false;
+        }
+
+        foreach (YoothemeWpHelper::POST_LAYOUT_META_KEYS as $key) {
+            $stored = [];
+
+            foreach ($rows['meta'] as [, $metaKey, $value]) {
+                if ($metaKey === $key) {
+                    $stored[] = maybe_unserialize($value);
+                }
+            }
+
+            if (serialize(get_post_meta((int) $targetId, $key, false)) !== serialize($stored)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

@@ -185,6 +185,17 @@ namespace {
         return $postId;
     }
 
+    function maybe_unserialize(mixed $value): mixed
+    {
+        if (!is_string($value)) {
+            return $value;
+        }
+
+        $data = @unserialize($value);
+
+        return $data !== false || $value === 'b:0;' ? $data : $value;
+    }
+
     function wp_slash(mixed $value): mixed
     {
         return is_array($value) ? array_map('wp_slash', $value) : (is_string($value) ? addslashes($value) : $value);
@@ -488,6 +499,22 @@ namespace {
     check('and the edit is not overwritten', $helper->resolveTarget(['key' => 'tpl1'])['layout'] ?? null, page('Concurrent'));
     check('and no snapshot row is added', count($db->rows), $rows);
     check('and no object cache is cleared or flushed for it', $sharedCalls, []);
+
+    // Another request saved the template after this one read the option and before the restore took its
+    // fingerprint: the database and the fingerprint agree, and only this request's cached copy is old.
+    $etag = (string) snapshotsFor(['key' => 'tpl1'])[0]['restore_etag'];
+    $rows = count($db->rows);
+    $GLOBALS['test_option_cache'] = [];
+    get_option('yootheme');
+    $state = json_decode($GLOBALS['test_options']['yootheme'], true);
+    $state['templates']['tpl1']['name'] = 'Saved meanwhile';
+    $state['templates']['tpl1']['layout'] = page('Saved meanwhile');
+    $GLOBALS['test_options']['yootheme'] = json_encode($state);
+    $raced = restore(1, $etag, false);
+    $GLOBALS['test_option_cache'] = null;
+    check('a save made before the fingerprint, with this request holding the old option, is stale_etag', $raced['code'] ?? null, 'stale_etag');
+    check('and that save is kept', [$helper->resolveTarget(['key' => 'tpl1'])['layout'] ?? null, json_decode($GLOBALS['test_options']['yootheme'], true)['templates']['tpl1']['name'] ?? null], [page('Saved meanwhile'), 'Saved meanwhile']);
+    check('and no snapshot row is added for it', count($db->rows), $rows);
 
     $db->age(1, 31 * 86400);
     check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');

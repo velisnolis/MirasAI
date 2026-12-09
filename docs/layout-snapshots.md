@@ -120,8 +120,13 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
   (n'hi ha que no declaren `flush_runtime` i n'hi ha que hi fan `FLUSHDB`). Per
   això, la primera comprovació desa també una empremta de les files tal com són
   a la base de dades, llegides amb `$wpdb` (l'opció, o `post_content` i les
-  metes de layout de l'entrada), i `begin()` la torna a llegir i la compara. No
-  es buida cap memòria cau. Si falla, torna `stale_etag` sense escriure i sense afegir cap fila,
+  metes de layout de l'entrada), i `begin()` la torna a llegir i la compara. A
+  més, `begin()` comprova que la còpia que la petició té a la memòria cau
+  (`get_option()`, `get_post()`, `get_post_meta()`) coincideix amb aquestes
+  files: l'ETag, la còpia d'abans i l'escriptura llegeixen aquesta còpia, i un
+  desament d'una altra petició fet abans de prendre l'empremta seria a la base
+  de dades però no a la memòria cau. No es buida cap memòria cau. Si alguna
+  comprovació falla, torna `stale_etag` sense escriure i sense afegir cap fila,
   de manera que la retenció no pot purgar la còpia que es volia restaurar.
 - **La previsualització diu:**
   - el destí, si encara existeix i si encara té layout;
