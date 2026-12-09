@@ -11,6 +11,8 @@ use Mirasai\Library\Tool\YooThemeLayoutProcessor;
 
 class ThemeExtractToModulesTool extends AbstractTool
 {
+    use StyleLanguagesTrait;
+
     private const MIRASAI_BACKUP_LIMIT = 5;
 
     private YooThemeHelper $yooHelper;
@@ -80,6 +82,10 @@ class ThemeExtractToModulesTool extends AbstractTool
                     'type' => 'boolean',
                     'description' => 'If true, attempt a safe takeover of an exact-language mod_yootheme_builder conflict instead of failing. Does not override arbitrary modules.',
                 ],
+                'confirm_guarded_write' => [
+                    'type' => 'boolean',
+                    'description' => 'Required true with dry_run=false.',
+                ],
             ],
             'required' => ['area', 'languages'],
         ];
@@ -140,6 +146,14 @@ class ThemeExtractToModulesTool extends AbstractTool
         }
         if (!empty($invalidLangs)) {
             return ['error' => 'Languages not published: ' . implode(', ', $invalidLangs)];
+        }
+
+        if (count($languages) > 1 && !$this->languageFilterEnabled()) {
+            return [
+                'error' => 'The System - Language Filter plugin is disabled, so Joomla would show the module of every language on every page. Enable it, or extract for one language.',
+                'code' => 'language_filter_disabled',
+                'dry_run' => $dryRun,
+            ];
         }
 
         // 3. Read the theme area layout
@@ -226,6 +240,53 @@ class ThemeExtractToModulesTool extends AbstractTool
             ];
         }
 
+        // Replacing the theme area changes it for every language that can show this style: refuse unless each of
+        // them gets a module in this call that shows to every visitor on every page, as the theme area did.
+        if ($replaceThemeArea && $this->themeAreaWouldBeReplaced($area, $position, $styleId)) {
+            $uncovered = array_values(array_diff($this->languagesServedByStyle($styleId), $languages));
+
+            if ($uncovered !== []) {
+                return [
+                    'error' => 'This style also shows these published languages. Replacing its ' . $area . ' area would leave them without it. Include them in languages, or pass replace_theme_area=false.',
+                    'code' => 'languages_not_covered',
+                    'languages' => $uncovered,
+                    'area' => $area,
+                    'template_style_id' => $styleId,
+                    'dry_run' => $dryRun,
+                ];
+            }
+
+            $hidden = [];
+
+            foreach ($plan as $item) {
+                if ($item['action'] !== 'exists') {
+                    continue;
+                }
+
+                // A module left by an earlier extraction, possibly from another style's area: it must hold this
+                // area's content, or the area would show someone else's.
+                $gap = $this->moduleVisibilityGap((int) $item['module_id'])
+                    ?? ($this->moduleHoldsLayout((int) $item['module_id'], $this->translatedLayout($layout, $translations, $item['language']))
+                        ? null
+                        : 'its content is not this area\'s content');
+
+                if ($gap !== null) {
+                    $hidden[] = ['language' => $item['language'], 'module_id' => $item['module_id'], 'reason' => $gap];
+                }
+            }
+
+            if ($hidden !== []) {
+                return [
+                    'error' => 'An existing module would stand in for the ' . $area . ' area, but it does not show this area\'s content to every visitor on every page. Fix the module (published, Public, all pages, no end date, this content), or delete it so a new one is created.',
+                    'code' => 'module_not_visible',
+                    'modules' => $hidden,
+                    'area' => $area,
+                    'template_style_id' => $styleId,
+                    'dry_run' => $dryRun,
+                ];
+            }
+        }
+
         // 8. If there were conflicts without force, abort and report
         if (!empty($conflicts) && !$force) {
             return [
@@ -284,11 +345,7 @@ class ThemeExtractToModulesTool extends AbstractTool
             }
 
             $lang = $item['language'];
-            $translatedLayout = $layout;
-
-            if (isset($translations[$lang]) && is_array($translations[$lang])) {
-                $translatedLayout = (new YooThemeLayoutProcessor())->patchLayoutArray($translatedLayout, $translations[$lang]);
-            }
+            $translatedLayout = $this->translatedLayout($layout, $translations, $lang);
 
             $content = json_encode($translatedLayout, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -495,6 +552,17 @@ class ThemeExtractToModulesTool extends AbstractTool
         }
 
         return $results;
+    }
+
+    private function themeAreaWouldBeReplaced(string $area, string $position, int $styleId): bool
+    {
+        $params = $this->loadTemplateStyleParams($styleId);
+        $config = isset($params['config']) ? json_decode((string) $params['config'], true) : [];
+        $existing = is_array($config) ? ($config[$area]['content'] ?? null) : null;
+
+        return $existing !== null
+            && !$this->layoutsAreEquivalent($existing, $this->buildModulePositionLayout($position))
+            && !$this->layoutContainsModulePosition($existing);
     }
 
     /**
@@ -796,6 +864,8 @@ class ThemeExtractToModulesTool extends AbstractTool
             ->set($this->db->quoteName('published') . ' = 1')
             ->set($this->db->quoteName('module') . ' = ' . $this->db->quote('mod_yootheme_builder'))
             ->set($this->db->quoteName('access') . ' = 1')
+            ->set($this->db->quoteName('publish_up') . ' = NULL')
+            ->set($this->db->quoteName('publish_down') . ' = NULL')
             ->set($this->db->quoteName('showtitle') . ' = 0')
             ->set($this->db->quoteName('params') . ' = ' . $this->db->quote($params))
             ->set($this->db->quoteName('client_id') . ' = 0')
@@ -900,6 +970,36 @@ class ThemeExtractToModulesTool extends AbstractTool
             ->bind(':id', $styleId, ParameterType::INTEGER);
 
         $this->db->setQuery($query)->execute();
+    }
+
+    /**
+     * @param array<string, mixed> $layout
+     * @param array<string, mixed> $translations
+     * @return array<string, mixed>
+     */
+    private function translatedLayout(array $layout, array $translations, string $lang): array
+    {
+        return isset($translations[$lang]) && is_array($translations[$lang])
+            ? (new YooThemeLayoutProcessor())->patchLayoutArray($layout, $translations[$lang])
+            : $layout;
+    }
+
+    /**
+     * @param array<string, mixed> $layout
+     */
+    private function moduleHoldsLayout(int $moduleId, array $layout): bool
+    {
+        $content = $this->db->setQuery(
+            $this->db->getQuery(true)
+                ->select($this->db->quoteName('content'))
+                ->from($this->db->quoteName('#__modules'))
+                ->where($this->db->quoteName('id') . ' = :id')
+                ->bind(':id', $moduleId, ParameterType::INTEGER)
+        )->loadResult();
+        $decoded = is_string($content) ? json_decode($content, true) : null;
+
+        // The whole layout, text included: layoutsAreEquivalent() only compares the module_position shell.
+        return is_array($decoded) && $decoded === $layout;
     }
 
     private function layoutsAreEquivalent(array $left, array $right): bool

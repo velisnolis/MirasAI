@@ -17,6 +17,7 @@ defined('_JEXEC') or define('_JEXEC', 1);
 $pluginSrc = __DIR__ . '/src';
 
 require_once $pluginSrc . '/YooThemeToolProvider.php';
+require_once $pluginSrc . '/Tool/StyleLanguagesTrait.php';
 require_once $pluginSrc . '/Tool/ThemeExtractToModulesTool.php';
 require_once $pluginSrc . '/Tool/MenuMigrateThemeToModulesTool.php';
 require_once $pluginSrc . '/Tool/TemplateListTool.php';

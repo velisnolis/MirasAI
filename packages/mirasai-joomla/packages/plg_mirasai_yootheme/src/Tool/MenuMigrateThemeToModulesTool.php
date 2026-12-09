@@ -10,6 +10,8 @@ use Mirasai\Library\Tool\YooThemeHelper;
 
 class MenuMigrateThemeToModulesTool extends AbstractTool
 {
+    use StyleLanguagesTrait;
+
     /** @var list<string> */
     private const SUPPORTED_POSITIONS = ['navbar', 'dialog-mobile'];
 
@@ -71,6 +73,10 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
                 'dry_run' => [
                     'type' => 'boolean',
                     'description' => 'If true, validate and return the plan without writing modules or theme config.',
+                ],
+                'confirm_guarded_write' => [
+                    'type' => 'boolean',
+                    'description' => 'Required true with dry_run=false.',
                 ],
             ],
             'required' => ['languages'],
@@ -162,6 +168,13 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
             }
         }
 
+        if (count($languages) > 1 && !$this->languageFilterEnabled()) {
+            $conflicts[] = [
+                'type' => 'language_filter_disabled',
+                'reason' => 'The System - Language Filter plugin is disabled, so Joomla would show the menu module of every language on every page. Enable it, or migrate one language.',
+            ];
+        }
+
         $modulePlan = [];
 
         foreach ($positions as $position) {
@@ -178,6 +191,20 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
                 }
 
                 $modulePlan[] = $slotPlan['result'];
+            }
+        }
+
+        // Clearing a theme assignment changes the menu of every language that can show this style, not only the
+        // ones migrated here: refuse unless each of them gets its module in this call.
+        if (array_filter($themeAssignments, static fn (string $menu): bool => $menu !== '') !== []) {
+            $uncovered = array_values(array_diff($this->languagesServedByStyle($styleId), $languages));
+
+            if ($uncovered !== []) {
+                $conflicts[] = [
+                    'type' => 'languages_not_covered',
+                    'languages' => $uncovered,
+                    'reason' => 'This style also serves these published languages. Clearing its theme menu assignment would leave them without a menu. Include them in languages.',
+                ];
             }
         }
 
@@ -559,6 +586,20 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
                     'position' => $position,
                     'language' => $language,
                     'reason' => "Existing mod_menu uses menutype \"{$candidateMenutype}\" instead of expected \"{$menutype}\".",
+                    'module_ids' => [(int) $row['id']],
+                ],
+            ];
+        }
+
+        $gap = $this->moduleVisibilityGap((int) $row['id']);
+
+        if ($gap !== null) {
+            return [
+                'conflict' => [
+                    'type' => 'module_conflict',
+                    'position' => $position,
+                    'language' => $language,
+                    'reason' => "The existing mod_menu cannot stand in for the theme menu, which shows to every visitor on every page: {$gap}.",
                     'module_ids' => [(int) $row['id']],
                 ],
             ];
