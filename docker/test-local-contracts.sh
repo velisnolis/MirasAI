@@ -6,6 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 php "${ROOT_DIR}/docker/test-mcp-schema.php"
 php "${ROOT_DIR}/docker/test-mcp-handler.php"
+php "${ROOT_DIR}/docker/test-guarded-write-schemas.php"
 php "${ROOT_DIR}/docker/test-mcp-path-normalizer.php"
 php "${ROOT_DIR}/docker/test-tool-registry-resilience.php"
 php "${ROOT_DIR}/docker/test-file-read-denylist.php"

@@ -30,6 +30,10 @@ class RereplacerPublishItemTool extends AbstractRereplacerTool
                     'enum' => ['published', 'unpublished', 'trashed'],
                     'description' => 'Target publication state.',
                 ],
+                'confirm_guarded_write' => [
+                    'type' => 'boolean',
+                    'description' => 'Required true: this tool has no dry run and writes when called.',
+                ],
             ],
             'required' => ['id', 'state'],
         ];

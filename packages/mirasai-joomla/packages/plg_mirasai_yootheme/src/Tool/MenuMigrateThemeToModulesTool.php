@@ -72,6 +72,10 @@ class MenuMigrateThemeToModulesTool extends AbstractTool
                     'type' => 'boolean',
                     'description' => 'If true, validate and return the plan without writing modules or theme config.',
                 ],
+                'confirm_guarded_write' => [
+                    'type' => 'boolean',
+                    'description' => 'Required true with dry_run=false.',
+                ],
             ],
             'required' => ['languages'],
         ];

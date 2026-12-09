@@ -130,7 +130,8 @@ skip_test() {
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
-PREFIX="${JOOMLA_DB_PREFIX}"
+# Set in main(), once load_env has read .env.
+PREFIX=""
 
 ensure_languages() {
   # Make sure ca-ES and es-ES content languages exist.
@@ -144,7 +145,7 @@ ensure_languages() {
         ca-ES) title="Català" ;;
         es-ES) title="Español" ;;
       esac
-      db_exec "INSERT INTO ${PREFIX}languages (lang_code, title, title_native, sef, image, published, access, ordering) VALUES ('${lang_tag}', '${title}', '${title}', '${lang_tag%%\-*}', '${lang_tag%%\-*}', 1, 1, 0);"
+      db_exec "INSERT INTO ${PREFIX}languages (lang_code, title, title_native, sef, image, description, metakey, metadesc, sitename, published, access, ordering) VALUES ('${lang_tag}', '${title}', '${title}', '${lang_tag%%\-*}', '${lang_tag%%\-*}', '', '', '', '', 1, 1, 0);"
     fi
   done
 }
@@ -261,7 +262,7 @@ test_1_single_style_normal() {
 
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
-    "area": "footer",
+    "area": "footer", "confirm_guarded_write": true,
     "languages": ["ca-ES", "es-ES"],
     "translations": {
       "es-ES": {
@@ -311,7 +312,7 @@ test_2_multiple_styles() {
   # Call with explicit template_style_id pointing to the active one
   local response result
   response="$(mcp_call 'theme/extract-to-modules' "{
-    \"area\": \"footer\",
+    \"area\": \"footer\", \"confirm_guarded_write\": true,
     \"languages\": [\"ca-ES\"],
     \"template_style_id\": ${style_id}
   }")"
@@ -326,7 +327,7 @@ test_2_multiple_styles() {
   restore_footer_area "$style_id"
 
   response="$(mcp_call 'theme/extract-to-modules' '{
-    "area": "footer",
+    "area": "footer", "confirm_guarded_write": true,
     "languages": ["ca-ES"]
   }')"
 
@@ -335,7 +336,7 @@ test_2_multiple_styles() {
 
   # Call targeting the clone — should fail (no footer area)
   response="$(mcp_call 'theme/extract-to-modules' "{
-    \"area\": \"footer\",
+    \"area\": \"footer\", \"confirm_guarded_write\": true,
     \"languages\": [\"ca-ES\"],
     \"template_style_id\": ${clone_id}
   }" 2>&1)" || true
@@ -366,7 +367,7 @@ test_3_preexisting_module_conflict() {
 
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
-    "area": "footer",
+    "area": "footer", "confirm_guarded_write": true,
     "languages": ["ca-ES"]
   }' 2>&1)" || true
 
@@ -392,14 +393,14 @@ test_4_idempotent_rerun() {
 
   # First run: creates modules
   mcp_call 'theme/extract-to-modules' '{
-    "area": "footer",
+    "area": "footer", "confirm_guarded_write": true,
     "languages": ["ca-ES", "es-ES"]
   }' >/dev/null
 
   # Second run: should reuse
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
-    "area": "footer",
+    "area": "footer", "confirm_guarded_write": true,
     "languages": ["ca-ES", "es-ES"]
   }')"
 
@@ -454,7 +455,7 @@ test_6_replace_theme_area_false() {
 
   local response result
   response="$(mcp_call 'theme/extract-to-modules' '{
-    "area": "footer",
+    "area": "footer", "confirm_guarded_write": true,
     "languages": ["ca-ES"],
     "replace_theme_area": false
   }')"
@@ -472,6 +473,7 @@ main() {
   require_cmd jq
   require_cmd docker
   load_env
+  PREFIX="${JOOMLA_DB_PREFIX}"
 
   if [[ ! -f "$MCP_TOKEN_FILE" ]]; then
     echo "Missing MCP token. Run docker/bootstrap-lab.sh first." >&2

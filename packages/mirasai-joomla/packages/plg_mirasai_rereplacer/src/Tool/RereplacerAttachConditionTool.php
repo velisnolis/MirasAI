@@ -29,6 +29,10 @@ class RereplacerAttachConditionTool extends AbstractRereplacerTool
                     'type' => 'integer',
                     'description' => 'Existing Conditions set ID.',
                 ],
+                'confirm_guarded_write' => [
+                    'type' => 'boolean',
+                    'description' => 'Required true: this tool has no dry run and writes when called.',
+                ],
             ],
             'required' => ['item_id', 'condition_id'],
         ];
