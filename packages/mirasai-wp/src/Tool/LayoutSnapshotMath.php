@@ -32,7 +32,8 @@ final class LayoutSnapshotMath
     /**
      * Kinds whose raw fields WordPress keeps with serialize(): post meta and the widget option. Their values compare
      * by serialize(), which keeps types, key order and objects as the storage does; through JSON, 1.0 and 1, -0.0
-     * and 0, or two key orders would look the same where the stored value is not.
+     * and 0, or two key orders would look the same where the stored value is not. -0.0 and 0.0 alone compare
+     * equal, as update_option() and update_metadata() see them (===) when they skip a write that changes nothing.
      */
     private const SERIALIZED_KINDS = ['post_meta', 'widget'];
 
@@ -82,7 +83,7 @@ final class LayoutSnapshotMath
      */
     public static function layoutKey(array $layout, bool $keepsTypes): string
     {
-        return $keepsTypes ? serialize($layout) : self::canonical($layout);
+        return $keepsTypes ? self::serialized($layout) : self::canonical($layout);
     }
 
     /**
@@ -104,7 +105,7 @@ final class LayoutSnapshotMath
     {
         unset($record[$layoutField]);
 
-        return hash('sha256', in_array($kind, self::SERIALIZED_KINDS, true) ? serialize($record) : self::canonical($record));
+        return hash('sha256', in_array($kind, self::SERIALIZED_KINDS, true) ? self::serialized($record) : self::canonical($record));
     }
 
     /**
@@ -130,11 +131,45 @@ final class LayoutSnapshotMath
 
         foreach ($fields as $name => $field) {
             if (is_array($field) && array_key_exists('value', $field)) {
-                $fields[$name]['value'] = serialize($field['value']);
+                $fields[$name]['value'] = self::serialized($field['value']);
             }
         }
 
         return $fields;
+    }
+
+    /**
+     * serialize() with every -0.0 written as 0.0 (see SERIALIZED_KINDS).
+     *
+     * @param mixed $value
+     */
+    private static function serialized($value): string
+    {
+        return serialize(self::unsignedZero($value));
+    }
+
+    /**
+     * @param mixed $value
+     * @return mixed
+     */
+    private static function unsignedZero($value)
+    {
+        if (is_float($value) && $value === 0.0) {
+            return 0.0;
+        }
+
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        // A new array: writing into $value could reach the caller's data through a PHP reference.
+        $copy = [];
+
+        foreach ($value as $key => $item) {
+            $copy[$key] = self::unsignedZero($item);
+        }
+
+        return $copy;
     }
 
     /**

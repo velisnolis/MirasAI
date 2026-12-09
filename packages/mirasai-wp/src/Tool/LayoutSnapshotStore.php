@@ -173,8 +173,11 @@ final class LayoutSnapshotStore
             return ['error' => 'The layout could not be encoded for its snapshot.', 'code' => 'snapshot_failed'];
         }
 
-        // A value JSON cannot hold exactly (an object, 1.0 read back as 1) would not restore as it was.
-        if (json_decode($encoded, true) !== $payload) {
+        // A value JSON cannot hold exactly (an object, 1.0 read back as 1) would not restore as it was; nor would PHP
+        // references inside serialized post meta, which === does not see and serialize() does.
+        $decoded = json_decode($encoded, true);
+
+        if ($decoded !== $payload || serialize($decoded) !== serialize($payload)) {
             return ['error' => 'The layout holds values a snapshot cannot keep exactly, so the write was not made.', 'code' => 'snapshot_failed'];
         }
 

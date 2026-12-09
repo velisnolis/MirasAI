@@ -284,8 +284,10 @@ genera un `ADD COLUMN`.
   codifica amb `JSON_PRESERVE_ZERO_FRACTION` i, abans d'inserir-lo, es
   comprova que es descodifica exactament igual: un valor que el JSON no pot
   guardar tal qual (un objecte dins d'una meta desada com a array) torna
-  `snapshot_failed` i l'escriptura no es fa. Així una meta serialitzada torna
-  exactament com era.
+  `snapshot_failed` i l'escriptura no es fa. També es compara el
+  `serialize()` d'abans i de després, perquè `===` no veu les referències de
+  PHP que pot tenir una meta serialitzada i que el JSON perd. Així una meta
+  serialitzada torna exactament com era.
 - El JSON canònic de `restore_etag` i de les comparacions (`would_change`, la
   verificació d'una escriptura o d'una restauració) ordena les claus dels
   objectes sense convertir-los en llistes: `{"1":"B","0":"A"}` no és
@@ -293,8 +295,10 @@ genera un `ADD COLUMN`.
   - els camps bruts que WordPress desa amb `serialize()` (la meta i el
     `content` del widget, dins l'opció `widget_builderwidget`) es comparen pel
     seu `serialize()`, que conserva tipus, ordre de claus i objectes: `1.0` i
-    `1`, `-0.0` i `0` o dues ordres de claus hi són diferents. L'empremta de la
-    resta d'un widget també es calcula amb `serialize()`;
+    `1`, `-0.0` i `0` o dues ordres de claus hi són diferents. Només `-0.0` i
+    `0.0` hi són iguals, perquè `update_option()` i `update_metadata()` els
+    comparen amb `===` i no escriuen. L'empremta de la resta d'un widget també
+    es calcula amb `serialize()`;
   - la resta (plantilles, text) passa abans pel JSON dels escriptors, que és el
     del Builder: `1.0` i `1`, o `-0.0` i `0`, hi donen el mateix text, perquè
     l'escriptor desa `1` i `-0` i en rellegir-los surten `1` i `0`;

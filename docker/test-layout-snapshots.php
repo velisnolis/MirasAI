@@ -312,6 +312,10 @@ namespace {
         LayoutSnapshotMath::sameFields(['yootheme_page' => ['value' => 'x', 'exists' => true]], ['yootheme_page' => ['exists' => true, 'value' => 'x']], 'post_meta'),
         LayoutSnapshotMath::sameFields(['layout' => ['exists' => true, 'value' => ['a' => 1.0, 'b' => 2]]], ['layout' => ['exists' => true, 'value' => ['b' => 2, 'a' => 1]]], 'template'),
     ], [false, false, true, true]);
+    check('but -0.0 and 0.0 compare equal there, as WordPress sees them when it skips a write', [
+        LayoutSnapshotMath::sameFields(['content' => ['exists' => true, 'value' => -0.0]], ['content' => ['exists' => true, 'value' => 0.0]], 'widget'),
+        LayoutSnapshotMath::layoutKey(['m' => [-0.0]], true) === LayoutSnapshotMath::layoutKey(['m' => [0.0]], true),
+    ], [true, true]);
     check('an object with list keys out of order is not the list', [
         LayoutSnapshotMath::canonical(['p' => [1 => 'B', 0 => 'A']]) === LayoutSnapshotMath::canonical(['p' => ['A', 'B']]),
         LayoutSnapshotMath::restoreEtag('template', ['layout' => ['exists' => true, 'value' => ['p' => [1 => 'B', 0 => 'A']]]])
@@ -520,6 +524,11 @@ namespace {
     $kept = restore($zero['id'], $zeroEtag, false);
     $GLOBALS['test_option_dropped'] = false;
     check('so a restore the option did not take is not restored', [$kept['restored'] ?? null, $kept['code'] ?? null], [null, 'write_not_persisted']);
+    $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['content'] = 0.0;
+    $zeroEtag = (string) snapshotsFor(['widget_id' => 'builderwidget-2'])[0]['restore_etag'];
+    check('over 0.0, which update_option() takes as the same value, it would not change it', restore($zero['id'], $zeroEtag, true)['would_change'] ?? null, false);
+    $same = restore($zero['id'], $zeroEtag, false);
+    check('and the restore WordPress skips is restored', [$same['restored'] ?? null, $same['code'] ?? null], [true, null]);
     $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2'] = ['title' => 'Footer', 'extra' => (object) [], 'content' => $widgetContent];
     $write = updateText(['widget_id' => 'builderwidget-2'], $helper->resolveTarget(['widget_id' => 'builderwidget-2'])['etag'], 'Object field');
     $GLOBALS['test_options']['widget_builderwidget']['builderwidget-2']['extra'] = [];
@@ -594,6 +603,15 @@ namespace {
     check('and a restore the meta did not take is not restored', $kept['code'] ?? null, 'write_not_persisted');
     $object = (new LayoutSnapshotStore())->insert('post', '21', 'post_meta', 't', null, null, ['fields' => ['yootheme_page' => ['exists' => true, 'value' => ['o' => new stdClass()]]]]);
     check('a value JSON cannot keep exactly is refused, so the write is not made', $object['code'] ?? null, 'snapshot_failed');
+    $shared = 'shared';
+    $referenced = page('References');
+    $referenced['a'] = &$shared;
+    $referenced['b'] = &$shared;
+    $GLOBALS['test_meta'][23] = ['yootheme_page' => $referenced];
+    $GLOBALS['test_posts'][23] = (object) ['ID' => 23, 'post_title' => 'References', 'post_type' => 'page', 'post_status' => 'publish', 'post_content' => ''];
+    $rows = count($db->rows);
+    $refused = updateText(['post_id' => 23], $helper->resolveTarget(['post_id' => 23])['etag'], 'Lost references');
+    check('a meta array holding PHP references, which JSON would drop, is refused before the write', [$refused['code'] ?? null, count($db->rows) === $rows, str_contains(serialize($GLOBALS['test_meta'][23]['yootheme_page']), 'R:')], ['snapshot_failed', true, true]);
 
     // The same layout saved compact where it was indented: written, not a failure.
     $db = freshTable();
