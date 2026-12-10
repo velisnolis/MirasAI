@@ -175,6 +175,21 @@ Arguments: `snapshot_id`, `if_match`, `dry_run`, `confirm_guarded_write`.
 
 No hi ha `snapshot-read` a la v1.
 
+### `template/read` amb `since` (lectura)
+
+No és una eina de còpies, però en depèn. `template/read` amb `since` i un ETag
+d'abans respon què ha canviat des d'aleshores, element per element (`changes`:
+`update` amb les props que canvien, `add` amb l'element, `remove`), en lloc del
+layout. El layout d'aquell ETag surt de la còpia més nova que el té com a
+`etag_before`, és a dir, de l'estat just abans d'una escriptura o restauració de
+MirasAI. Si `since` és l'ETag actual, respon `unchanged`. Si cap còpia
+conservada no el té, com passa amb l'ETag que deixa una escriptura després d'un
+desat al Builder, respon la lectura normal amb `since.found: false`. Per a
+plantilles i widgets diu també `rest_changed` (nom, condicions, idioma o estat),
+comparant el `rest_fingerprint` de la còpia amb l'actual. La comparació és a
+`LayoutDiff`, en mirall als dos hosts; al Joomla, `template/read` només llegeix
+plantilles.
+
 ## Quines escriptures deixen còpia (v1)
 
 | Eina | Hosts | Còpia |

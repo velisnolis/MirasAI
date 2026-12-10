@@ -48,7 +48,10 @@ namespace {
     use Mirasai\WordPress\Tool\LayoutSnapshotMath;
     use Mirasai\WordPress\Tool\LayoutSnapshots;
     use Mirasai\WordPress\Tool\LayoutSnapshotStore;
+    use Mirasai\WordPress\Tool\TemplateElementListTool;
     use Mirasai\WordPress\Tool\TemplateElementUpdatePropsTool;
+    use Mirasai\WordPress\Tool\TemplateReadTool;
+    use Mirasai\WordPress\Tool\TemplateSummaryTool;
     use Mirasai\WordPress\Tool\TemplateSnapshotListTool;
     use Mirasai\WordPress\Tool\TemplateSnapshotRestoreTool;
     use Mirasai\WordPress\Tool\YoothemeWpHelper;
@@ -243,8 +246,8 @@ namespace {
 
     foreach ([
         'ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator',
-        'YoothemePropsValidator', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait',
-        'TemplateReadTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots',
+        'YoothemePropsValidator', 'YoothemeElementSchemaSource', 'YoothemeElementPlacement', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait',
+        'YoothemeLayoutProcessor', 'TemplateReadTool', 'TemplateElementListTool', 'TemplateSummaryTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'LayoutDiff',
         'AbstractTemplateElementWriteTool', 'TemplateElementUpdatePropsTool', 'TemplateSnapshotListTool', 'TemplateSnapshotRestoreTool',
     ] as $file) {
         require_once "{$wp}/{$file}.php";
@@ -520,6 +523,45 @@ namespace {
     check('an expired snapshot is refused', restore(1, 'x', true)['code'] ?? null, 'snapshot_expired');
     check('an unknown snapshot is refused', restore(999, 'x', true)['code'] ?? null, 'snapshot_not_found');
     check('the confirm needs confirm_guarded_write', (new TemplateSnapshotRestoreTool())->handle(['snapshot_id' => 2, 'if_match' => 'x'])['code'] ?? null, 'guarded_write_confirmation_required');
+
+    echo "\n=== template/read since ===\n";
+
+    $db = freshTable();
+    $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => [
+        'tpl2' => ['name' => 'Two', 'type' => 'single-post', 'layout' => page('One')],
+    ]]);
+    $readSince = static fn (array $arguments): array => (new TemplateReadTool())->handle(['key' => 'tpl2'] + $arguments);
+    $etag0 = (string) $helper->resolveTarget(['key' => 'tpl2'])['etag'];
+    $etag1 = (string) (updateText(['key' => 'tpl2'], $etag0, 'Two')['new_etag'] ?? '');
+
+    $diff = $readSince(['since' => $etag0]);
+    check('since the etag before a write: the change, not the layout', [$diff['since']['found'] ?? null, $diff['since']['unchanged'] ?? null, array_key_exists('layout', $diff), $diff['etag'] ?? null], [true, false, false, $etag1]);
+    check('the change is the prop the write set, from and to', $diff['changes'] ?? null, [
+        ['op' => 'update', 'path' => TEXT, 'type' => 'text', 'props' => ['content' => ['from' => 'One', 'to' => 'Two']]],
+    ]);
+    check('it names the snapshot and says the rest of the record did not change', [$diff['since']['snapshot_id'] ?? null, $diff['since']['rest_changed'] ?? null], [1, false]);
+    check('since the current etag: unchanged', [$readSince(['since' => $etag1])['since']['unchanged'] ?? null, $readSince(['since' => $etag1])['changes'] ?? null], [true, []]);
+
+    // A save outside MirasAI, as the Builder makes: no snapshot holds the etag the write left.
+    $options = json_decode($GLOBALS['test_options']['yootheme'], true);
+    $options['templates']['tpl2']['layout'] = page('Builder');
+    $GLOBALS['test_options']['yootheme'] = json_encode($options);
+    $lost = $readSince(['since' => $etag1]);
+    check('since the etag a write left, after a save elsewhere: the full read, found false', [$lost['since']['found'] ?? null, ($lost['layout'] ?? null) === page('Builder')], [false, true]);
+    check('the mode still applies to that full read', isset($readSince(['since' => $etag1, 'mode' => 'outline'])['tree']), true);
+    check('since the etag before the write still diffs against now', $readSince(['since' => $etag0])['changes'][0]['props']['content'] ?? null, ['from' => 'One', 'to' => 'Builder']);
+
+    $options['templates']['tpl2']['name'] = 'Renamed';
+    $GLOBALS['test_options']['yootheme'] = json_encode($options);
+    check('a renamed template says rest_changed', $readSince(['since' => $etag0])['since']['rest_changed'] ?? null, true);
+    check('an empty since is refused', $readSince(['since' => ' '])['code'] ?? null, 'invalid_since');
+    check('element-list does not take since', array_key_exists('since', (new TemplateElementListTool())->getInputSchema()['properties']), false);
+    check('summary does not take since', array_key_exists('since', (new TemplateSummaryTool())->getInputSchema()['properties']), false);
+    check('template/read does', array_key_exists('since', (new TemplateReadTool())->getInputSchema()['properties']), true);
+
+    $db = freshTable();
+    $db->installed = false;
+    check('without the snapshot table since is not found, and the read still works', [$readSince(['since' => $etag0])['since']['found'] ?? null, isset($readSince(['since' => $etag0])['layout'])], [false, true]);
 
     echo "\n=== a stale restore keeps the snapshot it restores ===\n";
 

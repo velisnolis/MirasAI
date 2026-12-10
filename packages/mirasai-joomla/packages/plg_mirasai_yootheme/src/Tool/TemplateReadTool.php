@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Mirasai\Plugin\Mirasai\Yootheme\Tool;
 
 use Mirasai\Library\Tool\AbstractTool;
+use Mirasai\Library\Tool\LayoutDiff;
+use Mirasai\Library\Tool\LayoutSnapshots;
 use Mirasai\Library\Tool\YooThemeElementNavigator;
 use Mirasai\Library\Tool\YooThemeHelper;
 
@@ -30,7 +32,7 @@ class TemplateReadTool extends AbstractTool
         return 'Reads a single YOOtheme Builder page template by key. Returns its assignment metadata, full layout JSON, '
             . 'and an array of translatable_nodes with replacement_key (same format as content/read\'s yootheme_translatable_nodes). '
             . 'Use the replacement_key values in template/translate\'s yootheme_text_replacements. '
-            . 'mode=outline returns a nested type/path/title tree with no props; mode=bindings_only returns Dynamic Source bindings only. Both carry status on an element the Builder keeps but does not output, so a disabled row is visible without reading its props; bindings_only adds disabled_by for a binding sitting inside a disabled ancestor. The etag is always the full layout.';
+            . 'mode=outline returns a nested type/path/title tree with no props; mode=bindings_only returns Dynamic Source bindings only. Both carry status on an element the Builder keeps but does not output, so a disabled row is visible without reading its props; bindings_only adds disabled_by for a binding sitting inside a disabled ancestor. The etag is always the full layout. since takes an earlier etag and answers what changed, element by element, instead of the layout.';
     }
 
     public function getInputSchema(): array
@@ -43,6 +45,7 @@ class TemplateReadTool extends AbstractTool
                     'description' => 'Template storage key as returned by template/list.',
                 ],
                 'mode' => YooThemeElementNavigator::readModeSchemaProperty(),
+                'since' => LayoutDiff::sinceSchemaProperty(),
             ],
             'required' => ['key'],
         ];
@@ -62,6 +65,12 @@ class TemplateReadTool extends AbstractTool
             return $mode;
         }
 
+        $since = LayoutDiff::sinceArgument($arguments);
+
+        if (is_array($since)) {
+            return $since;
+        }
+
         $templates = $this->yooHelper->loadTemplates();
         $template = $templates[$key] ?? null;
 
@@ -70,6 +79,18 @@ class TemplateReadTool extends AbstractTool
         }
 
         $layout = $this->yooHelper->getTemplateLayout($template);
+        $etag = $this->yooHelper->buildTemplateEtag($template);
+
+        if ($since !== null) {
+            $atSince = hash_equals($etag, $since)
+                ? null
+                : (new LayoutSnapshots($this->db, $this->yooHelper))->layoutAtEtag('template', $key, $since);
+            $changes = LayoutDiff::changesSince($since, $etag, $atSince, is_array($layout) ? $layout : ['type' => 'layout']);
+
+            if ($changes !== null) {
+                return ['key' => $key, 'name' => $this->yooHelper->getTemplateName($template), 'etag' => $etag] + $changes;
+            }
+        }
         $translatableNodes = $this->yooHelper->findTemplateTranslatableNodes($template);
 
         $response = [
@@ -77,7 +98,7 @@ class TemplateReadTool extends AbstractTool
             'name' => $this->yooHelper->getTemplateName($template),
             'type' => is_string($template['type'] ?? null) ? $template['type'] : '',
             'language' => $this->yooHelper->getTemplateLanguage($template) ?: '*',
-            'etag' => $this->yooHelper->buildTemplateEtag($template),
+            'etag' => $etag,
             'mode' => $mode['mode'],
             'dynamic_only' => $translatableNodes === [],
             'has_static_text' => $translatableNodes !== [],
@@ -89,6 +110,10 @@ class TemplateReadTool extends AbstractTool
             'translation_coverage_warnings' => (new \Mirasai\Library\Tool\YooThemeLayoutProcessor())->getTranslationCoverageWarnings($layout ?? []),
             'raw_template' => $template,
         ];
+
+        if ($since !== null) {
+            $response['since'] = LayoutDiff::sinceNotFound($since);
+        }
 
         if ($mode['mode'] === 'full') {
             return $response;

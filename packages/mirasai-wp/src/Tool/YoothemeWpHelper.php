@@ -21,11 +21,13 @@ class YoothemeWpHelper
     {
         $theme = wp_get_theme('yootheme');
         $active = get_template() === 'yootheme' || get_stylesheet() === 'yootheme';
+        $version = $theme->exists() ? (string) $theme->get('Version') : null;
 
         return [
             'active' => $active,
             'installed' => $theme->exists(),
-            'version' => $theme->exists() ? (string) $theme->get('Version') : null,
+            'version' => $version,
+            'mcp_supported' => self::supportsYoothemeMcp($version),
             'template' => get_template(),
             'stylesheet' => get_stylesheet(),
             'template_list_tool' => 'template/list',
@@ -35,6 +37,19 @@ class YoothemeWpHelper
             'element_read_tool' => 'template/element-read',
             'supported_storages' => ['template', 'post', 'widget'],
         ];
+    }
+
+    /**
+     * Whether this YOOtheme version ships YOOtheme's own MCP, which edits a layout open in the Builder (5.1 and later).
+     * It says nothing about the site being connected to a YOOtheme account.
+     */
+    public static function supportsYoothemeMcp(?string $version): bool
+    {
+        if ($version === null || preg_match('/^(\d+)\.(\d+)/', $version, $m) !== 1) {
+            return false;
+        }
+
+        return [(int) $m[1], (int) $m[2]] >= [5, 1];
     }
 
     /**

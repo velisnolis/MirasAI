@@ -148,21 +148,36 @@ class SystemInfoTool extends AbstractTool
     }
 
     /**
-     * @return array{installed: bool, version: string|null}
+     * @return array{installed: bool, version: string|null, mcp_supported: bool}
      */
     private function getYoothemeInfo(): array
     {
         $templatePath = JPATH_ROOT . '/templates/yootheme/templateDetails.xml';
 
         if (!file_exists($templatePath)) {
-            return ['installed' => false, 'version' => null];
+            return ['installed' => false, 'version' => null, 'mcp_supported' => false];
         }
 
         $xml = simplexml_load_file($templatePath);
+        $version = $xml ? (string) $xml->version : null;
 
         return [
             'installed' => true,
-            'version' => $xml ? (string) $xml->version : null,
+            'version' => $version,
+            'mcp_supported' => self::supportsYoothemeMcp($version),
         ];
+    }
+
+    /**
+     * Whether this YOOtheme version ships YOOtheme's own MCP, which edits a layout open in the Builder (5.1 and later).
+     * It says nothing about the site being connected to a YOOtheme account.
+     */
+    public static function supportsYoothemeMcp(?string $version): bool
+    {
+        if ($version === null || preg_match('/^(\d+)\.(\d+)/', $version, $m) !== 1) {
+            return false;
+        }
+
+        return [(int) $m[1], (int) $m[2]] >= [5, 1];
     }
 }

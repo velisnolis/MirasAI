@@ -88,6 +88,7 @@ $requiredLoops = [
     'mcp2cli_dry_run_omitted',
     'hex_minify_same_css_bytes',
     'unauthenticated_host',
+    'builder_save_drops_write',
 ];
 
 $playbooks = [
@@ -157,6 +158,39 @@ foreach ($playbooks as $platform => $playbook) {
     foreach ($requiredLoops as $loopId) {
         expectPlaybook("{$platform} playbook has anti-loop {$loopId}", in_array($loopId, $loopIds, true), true);
     }
+}
+
+// An open Builder saves its own copy: the playbook says so, per host, and where YOOtheme's MCP fits.
+foreach ($playbooks as $platform => $playbook) {
+    $builderJob = [];
+    foreach ($playbook['jobs'] as $job) {
+        if (($job['id'] ?? '') === 'yootheme_builder') {
+            $builderJob = $job;
+        }
+    }
+    expectPlaybookContains("{$platform} builder job warns about an open Builder", (string) ($builderJob['open_builder'] ?? ''), 'builder_save_drops_write');
+    expectPlaybookContains("{$platform} builder job points at mcp_supported", (string) ($builderJob['open_builder'] ?? ''), 'yootheme.mcp_supported');
+    expectPlaybookContains("{$platform} builder job names template/read since", (string) ($builderJob['what_changed'] ?? ''), 'template/read with');
+}
+$saveLoopCause = static function (array $playbook): string {
+    foreach ($playbook['anti_loops'] as $loop) {
+        if (($loop['id'] ?? '') === 'builder_save_drops_write') {
+            return (string) ($loop['cause'] ?? '');
+        }
+    }
+    return '';
+};
+expectPlaybookContains('wordpress open-Builder cause names the widget save', $saveLoopCause($playbooks['wordpress']), 'template or widget it never asks');
+expectPlaybookContains('wordpress open-Builder cause names fallback_content stale', $saveLoopCause($playbooks['wordpress']), 'fallback_content stale');
+expectPlaybookContains('joomla open-Builder cause names the module save', $saveLoopCause($playbooks['joomla']), 'template or module it never asks');
+foreach ($playbooks as $platform => $playbook) {
+    $saveLoopFix = '';
+    foreach ($playbook['anti_loops'] as $loop) {
+        if (($loop['id'] ?? '') === 'builder_save_drops_write') {
+            $saveLoopFix = (string) ($loop['fix'] ?? '');
+        }
+    }
+    expectPlaybookContains("{$platform} open-Builder fix checks the change is gone before writing again", $saveLoopFix, 'check that your change is gone');
 }
 
 $wpInstructions = WordPressPlaybook::initializeInstructions();

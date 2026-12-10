@@ -34,6 +34,9 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemeLayoutSummarizer.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemeLayoutProcessor.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemeElementNavigator.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemePropsValidator.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemeElementSchemaSource.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemeElementPlacement.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/YoothemeElementCatalog.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/RuntimeSettings.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/AgentPlaybook.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SystemInfoTool.php';
@@ -79,6 +82,7 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateElementSourceReadTool.ph
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutSnapshotMath.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutSnapshotStore.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutSnapshots.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/LayoutDiff.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/AbstractTemplateElementWriteTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SourceListPaths.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateElementSourcePreviewTool.php';

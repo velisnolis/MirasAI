@@ -204,6 +204,7 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
             return $mutator($this->layoutInMemory, $arguments);
         }
 
+        $mutator = self::withPlacementCheck($mutator);
         $ifMatch = trim((string) ($arguments['if_match'] ?? ''));
         $dryRun = ($arguments['dry_run'] ?? null) === true;
         $confirmed = ($arguments['confirm_guarded_write'] ?? null) === true;
@@ -350,6 +351,30 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
         }
 
         return $response;
+    }
+
+    /**
+     * The mutator, refusing a result that puts an element where the installed Builder does not allow it, e.g. a
+     * headline straight inside a row. Checked once on the final layout, so template/element-batch is judged as a
+     * whole. Without YOOtheme 5.1's element schemas nothing is checked.
+     *
+     * @param callable(array<string, mixed>, array<string, mixed>): array<string, mixed> $mutator
+     * @return callable(array<string, mixed>, array<string, mixed>): array<string, mixed>
+     */
+    private static function withPlacementCheck(callable $mutator): callable
+    {
+        return static function (array $layout, array $arguments) use ($mutator): array {
+            $mutation = $mutator($layout, $arguments);
+
+            if (isset($mutation['error']) || !is_array($mutation['layout'] ?? null)) {
+                return $mutation;
+            }
+
+            $placement = YoothemeElementPlacement::fromInstalledBuilder();
+            $rejection = $placement === null ? null : $placement->check($layout, $mutation['layout']);
+
+            return $rejection ?? $mutation;
+        };
     }
 
     /**

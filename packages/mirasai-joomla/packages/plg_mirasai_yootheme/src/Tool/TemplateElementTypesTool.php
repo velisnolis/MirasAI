@@ -35,7 +35,8 @@ class TemplateElementTypesTool extends AbstractTool
 
     public function getDescription(): string
     {
-        return 'Summarizes observed YOOtheme Builder element types from one template or all stored templates. Returns counts, max depth, observed prop keys, source-binding counts, and sample element paths. This is discovery from saved layouts, not the full YOOtheme registry schema.';
+        return 'Summarizes observed YOOtheme Builder element types from one template or all stored templates. Returns counts, max depth, observed prop keys, source-binding counts, and sample element paths. This is discovery from saved layouts, not the full YOOtheme registry schema. '
+            . 'With search, finds element types by what they are for instead (e.g. "faq" finds accordion), with their description, synonyms and allowed_parents; needs YOOtheme Pro 5.1 or later.';
     }
 
     public function getInputSchema(): array
@@ -55,12 +56,20 @@ class TemplateElementTypesTool extends AbstractTool
                         'enum' => self::FIELD_KEYS,
                     ],
                 ],
+                'search' => [
+                    'type' => 'string',
+                    'description' => 'Words describing the element you need, e.g. "faq", "carousel" or "pricing table". Returns only the matching components of the installed Builder, best first (at most ' . YoothemeElementCatalog::DEFAULT_LIMIT . '). Not combined with key or fields.',
+                ],
             ],
         ];
     }
 
     public function handle(array $arguments): array
     {
+        if (array_key_exists('search', $arguments)) {
+            return self::searchCatalog($arguments, YoothemeElementCatalog::fromInstalledBuilder());
+        }
+
         $key = isset($arguments['key']) ? trim((string) $arguments['key']) : '';
         $fields = $this->normalizeFields($arguments['fields'] ?? null);
 
@@ -126,6 +135,42 @@ class TemplateElementTypesTool extends AbstractTool
         ];
 
         return $response;
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    public static function searchCatalog(array $arguments, ?YoothemeElementCatalog $catalog): array
+    {
+        $search = is_string($arguments['search'] ?? null) ? trim($arguments['search']) : '';
+
+        if ($search === '') {
+            return ['error' => 'search must be a non-empty string.', 'code' => 'invalid_search'];
+        }
+
+        foreach (['key', 'fields'] as $other) {
+            if (isset($arguments[$other])) {
+                return ['error' => "search finds element types of the installed Builder; it does not take {$other}.", 'code' => 'search_with_target'];
+            }
+        }
+
+        if ($catalog === null) {
+            return [
+                'error' => 'Searching element types needs the element schemas of YOOtheme Pro 5.1 or later. Without them, use template/element-types without search and template/element-schema.',
+                'code' => 'element_catalog_unavailable',
+            ];
+        }
+
+        $components = $catalog->search($search);
+
+        return [
+            'search' => $search,
+            'count' => count($components),
+            'components' => $components,
+            'source' => 'YOOtheme\\Builder\\ElementSchemas',
+            'next' => 'template/element-schema with a type gives its fields.',
+        ];
     }
 
     /**

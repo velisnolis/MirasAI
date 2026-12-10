@@ -1249,3 +1249,133 @@ proves.
 
 **Regla accionable.** En un web amb una versió anterior, si una pàgina té
 imports amb `$` o barres invertides, comprova'ls després d'escriure-hi.
+
+## 2026-12-10 · YOOtheme Pro 5.1.0-beta.1 · WordPress i Joomla 6 · webs de proves
+
+### F-049 · Les eines d'element deixaven posar un element on el Builder no l'admet
+
+**Símptoma.** `template/element-add`, `element-move`, `element-replace-children`
+i `element-batch` acceptaven un `headline` directament dins d'una `row`, un
+`grid_item` solt dins d'una `column` o un element a l'arrel del layout. Només es
+validaven els valors de les propietats (`invalid_prop_value`), no on anava cada
+element.
+
+**Font de les regles.** La 5.1 porta `YOOtheme\Builder\ElementSchemas`
+(`packages/builder/src/Builder/ElementSchemas.php`), els esquemes JSON dels
+tipus d'element que el tema envia al seu MCP. Cada esquema té
+`allowedChildren`: `enum` per a la llista tancada (una `row` només pren
+`column`), `not.enum` per a la `column`, que pren qualsevol element tret de les
+peces estructurals i els ítems, i res per als tipus que no en diuen res. Es
+llegeixen amb l'API pública de la classe (`manifestHash()` i `blobs()`), com fa
+el seu `ElementSchemaController`; no se'n copia res.
+
+**Fet a MirasAI (pendent de publicar).** `YoothemeElementPlacement`, als dos
+hosts, compara el layout d'abans i el de després d'una escriptura d'elements i
+la rebutja amb `invalid_placement` (`at`, `misplaced`, `allowed_parents`) si hi
+ha més elements mal posats d'un parell pare-fill que abans. El que ja hi havia no
+bloqueja res. Un pare sense regles, com un contenidor d'un connector, ho accepta
+tot. Abans de la 5.1, o si el Builder no carrega, no es comprova res. A Joomla,
+YOOtheme s'arrenca a l'API amb `YoothemeBoot`, que ara comparteix amb
+`template/render-check`. Prova: `docker/test-element-placement.php` i, en
+directe, els casos de dalt rebutjats als dos webs de proves, amb una secció
+correcta escrita a WordPress.
+
+Els mateixos esquemes porten, per a cada tipus, el títol, la descripció i els
+sinònims. `template/element-types` amb `search` els fa servir per trobar el
+tipus que correspon a una necessitat («faq» troba `accordion`, «tabs» troba
+`switcher`), amb on va cada un (`allowed_parents`). Sense la 5.1 respon
+`element_catalog_unavailable`. La lectura dels esquemes es fa un sol cop per
+petició a `YoothemeElementSchemaSource`, que comparteixen totes dues coses.
+
+**Regla accionable.** Un `invalid_placement` diu on va l'element
+(`allowed_parents`): posa'l dins d'aquest pare en lloc de forçar-lo. Si no saps
+quin tipus fer servir, `template/element-types` amb `search` abans
+d'`element-schema`.
+
+### F-050 · Un Builder obert pot desfer una escriptura de MirasAI en desar
+
+**Símptoma.** Una escriptura de MirasAI respon `new_etag`, la pàgina la mostra
+i més tard ha desaparegut.
+
+**Reproduït en una plantilla** (`proveswp`, plantilla desactivada
+`mirasaitest`). S'obre la plantilla al Builder. MirasAI canvia el contingut de
+`text[2]` amb `template/element-update-props` i la base de dades el té. Al
+Builder es duplica un altre element (un `headline`) i es fa «Save Layout».
+El desat no avisa de res. Després, la plantilla té el `headline` duplicat i el
+`text[2]` amb el text d'abans: l'escriptura de MirasAI s'ha perdut. El desat
+també afegeix props per defecte als elements (`column_breakpoint`,
+`margin_top`, `margin_bottom`) i `"query": []` a la plantilla. Les pàgines, els
+articles, els widgets i els mòduls no s'han provat en viu; el que en diu
+aquesta fitxa ve del codi.
+
+**Causa.** El Builder edita una còpia del layout carregada al navegador i, en
+desar, envia aquella còpia. MirasAI escriu a la base de dades i no pot saber si
+hi ha una pestanya del Builder oberta. El que passa en desar depèn del destí:
+
+- Pàgina de WordPress (`builder-wordpress/src/PageController.php`, `savePage`) i
+  article de Joomla (`builder-joomla`, mateix nom): el Builder compara un hash del
+  contingut que va carregar (`md5(post_content)`; a Joomla,
+  `md5(fulltext . introtext)`) amb el de la base de dades i, si no coincideix,
+  respon `hasCollision` i pregunta. Si la persona tria sobreescriure, l'escriptura
+  de MirasAI es perd. A WordPress no ho detecta quan el layout és en un meta i
+  l'escriptura ha respost `fallback_content` `stale`, perquè llavors
+  `post_content` no canvia.
+- Plantilla (`builder-templates/src/TemplateController.php`, `saveTemplate`),
+  widget de WordPress (`theme-wordpress-widgets/src/WidgetController.php`,
+  `saveWidget`) i mòdul de Joomla (`theme-joomla-modules/src/ModuleController.php`,
+  `saveModule`): no hi ha cap comprovació. El desat substitueix el layout sense
+  avisar.
+
+Es pot detectar: a `template/snapshot-list`, el snapshot de l'escriptura perduda
+surt amb `matches_current_state: false` sense cap snapshot posterior, i el dry
+run de `template/snapshot-restore` avisa que l'estat actual no ve de cap
+snapshot (ve del Builder o d'una altra via). Això sol no prova que el canvi
+s'hagi perdut: canviar el nom, les condicions o l'estat d'una plantilla també
+dona `false`. Abans de repetir l'escriptura, cal veure que el canvi no hi és, amb
+`template/read` i `since` (F-051) o amb `template/element-read`. Restaurar no recupera l'escriptura:
+els snapshots guarden el layout d'abans de cada escriptura de MirasAI, no el
+resultat.
+
+**Fet a MirasAI (pendent de publicar).** El playbook dels dos hosts ho explica
+al job `yootheme_builder` (`open_builder`) i a l'anti-loop
+`builder_save_drops_write`. `system/info` respon `yootheme.mcp_supported`, cert
+a partir de la 5.1 (betes incloses), mirant només la versió: no diu si el web
+està connectat a un compte de YOOtheme. Prova: `docker/test-agent-playbook.php`,
+`docker/test-element-placement.php` i, en directe, `system/info` i
+`system/diagnose` als dos webs de proves, i la reproducció de dalt. La plantilla
+es va tornar a deixar com estava amb `template/snapshot-restore`.
+
+**Regla accionable.** Abans d'escriure en un layout que algú pot tenir obert al
+Builder, demana-li que desi i el tanqui, o que el recarregui després. Si vol que
+l'agent canviï el layout que té obert mentre mira, el MCP de YOOtheme
+(`mcp_supported`) treballa dins l'editor i no desa: desa la persona.
+
+### F-051 · Comprovar què ha canviat obligava a rellegir el layout sencer
+
+**Símptoma.** Per veure què havia escrit, o què havia canviat algú altre després
+d'un `stale_etag`, l'agent havia de llegir tot el layout i comparar-lo ell
+mateix. El MCP de YOOtheme 5.1 té `since` amb diferències RFC 6902 sobre el seu
+document pla; MirasAI no tenia res d'equivalent.
+
+**Fet a MirasAI (pendent de publicar).** `template/read` accepta `since` amb un
+ETag d'abans i respon `changes` element per element, amb els camins de les eines
+d'element (`path` al layout actual, `old_path` al d'aquell ETag) en lloc del
+layout. No és RFC 6902: els fills d'un element no tenen identificador, i una
+inserció desplaçaria tots els índexs següents. Els fills idèntics s'aparellen
+primer; entre aquests, els del mateix tipus en ordre es comparen prop per prop, i
+la resta surten com a `add` o `remove`. Un element mogut surt com a `remove` i
+`add`. El layout antic surt dels snapshots (`etag_before`), així que funciona des
+de l'estat d'abans d'una escriptura o restauració de MirasAI, o des de l'ETag
+actual. Després d'un desat al Builder, l'ETag que havia deixat l'escriptura no és
+a cap snapshot i la resposta és la lectura normal amb `since.found: false`. Al
+Joomla només hi ha `since` per a plantilles, perquè `template/read` no llegeix
+articles ni mòduls. Prova: `docker/test-layout-diff.php`, la secció «template/read
+since» de `docker/test-layout-snapshots.php` i, en directe, una escriptura,
+`since` i una restauració a una plantilla de cada web de proves, que han quedat
+amb l'ETag d'abans. Des de l'ETag anterior a la prova de F-050, la resposta va
+ser zero canvis de layout amb `rest_changed: true`: era el `"query": []` que hi
+va afegir el Builder.
+
+**Regla accionable.** Per comprovar una escriptura o entendre un `stale_etag`,
+`template/read` amb `since` i l'ETag que tenies abans de rellegir-ho tot. Si
+respon `found: false`, el canvi no ha passat per MirasAI.

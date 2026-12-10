@@ -15,6 +15,7 @@ require_once $libSrc . '/Tool/ToolInterface.php';
 require_once $libSrc . '/Tool/AbstractTool.php';
 require_once $libSrc . '/Tool/YooThemeHelper.php';
 require_once $libSrc . '/Tool/YooThemeElementNavigator.php';
+require_once $libSrc . '/Tool/LayoutDiff.php';
 require_once $yoothemeToolSrc . '/AbstractTemplateElementWriteTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementAddTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementUpdatePropsTool.php';
@@ -203,6 +204,9 @@ foreach ([TemplateReadTool::class, TemplateElementListTool::class] as $class) {
     expect("joomla {$short} schema exposes mode", array_key_exists('enum', $mode), true);
     expect("joomla {$short} mode enum", $mode['enum'] ?? [], ['full', 'outline', 'bindings_only']);
 }
+
+expect('joomla template/read takes since', schemaForToolWithoutConstructor(TemplateReadTool::class)['properties']['since']['type'] ?? null, 'string');
+expect('joomla template/element-list does not take since', isset(schemaForToolWithoutConstructor(TemplateElementListTool::class)['properties']['since']), false);
 
 foreach (['subtree', 'max_depth', 'limit', 'cursor'] as $field) {
     expect("joomla element-list exposes {$field}", isset(schemaForToolWithoutConstructor(TemplateElementListTool::class)['properties'][$field]), true);
