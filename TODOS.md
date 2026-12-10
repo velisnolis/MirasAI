@@ -266,6 +266,12 @@
 - **Depends on:** Adopció de SEP-2640 a `mcp2cli` / Codex (o distribució pública a tercers) i suport base de `resources` (`TODO-009`).
 - **Added:** 2026-11-27
 
+### TODO-024: Missatges d'error que diuen què cal fer (P3)
+- **What:** Revisar els errors de les eines del Builder perquè cada un digui l'acció que el resol, no només què ha fallat. Referència: el MCP de YOOtheme 5.1 respon «not reachable from root… add its key to a parent's children».
+- **Why:** L'agent es corregeix sol si l'error li dona el pas següent; si no, torna a provar a cegues o pregunta.
+- **Context:** Quart punt de la comparació amb el MCP de YOOtheme 5.1 (desembre 2026). Ja anem en aquesta línia amb `did_you_mean` i `allowed_parents` (`invalid_placement`, 0.19.0). No és una feina d'un cop: aplicar-ho quan es toquin aquells errors.
+- **Added:** 2026-12-10
+
 ### TODO-017: Mesurar on se'n va el temps d'una crida per `mcp2cli` (P2)
 - **What:** Cronometrar per separat l'arrencada de `mcp2cli`, la del router, la lectura del secret i cada petició HTTP al host, en un web real.
 - **Why:** F-046: llegir set layouts va passar de dos minuts, sense que se sàpiga per què. La 0.14.0 redueix el nombre de crides (`template/element-batch`, `element-replace-children`, `mirasai/batch`), però no se sap quina part del temps de cada una és local i quina del host.
