@@ -19,6 +19,8 @@ class TemplateElementListTool extends TemplateReadTool
     public function getInputSchema(): array
     {
         $schema = parent::getInputSchema();
+        // since is template/read's alone.
+        unset($schema['properties']['since']);
         $schema['properties'] += YoothemeElementNavigator::pageSchema();
         return $schema;
     }

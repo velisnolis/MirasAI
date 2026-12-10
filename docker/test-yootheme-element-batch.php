@@ -141,7 +141,7 @@ namespace {
     $plugin = $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool';
     $writeTools = ['Add', 'UpdateProps', 'Move', 'Clone', 'Delete', 'SourceSet', 'SourceDelete', 'ReplaceChildren', 'Batch'];
 
-    foreach (['ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator', 'YoothemePropsValidator', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait', 'TemplateReadTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'AbstractTemplateElementWriteTool'] as $file) {
+    foreach (['ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator', 'YoothemePropsValidator', 'YoothemeElementSchemaSource', 'YoothemeElementPlacement', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait', 'TemplateReadTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'AbstractTemplateElementWriteTool'] as $file) {
         require_once "{$wp}/{$file}.php";
     }
 
@@ -153,7 +153,7 @@ namespace {
         require_once "{$lib}/{$file}.php";
     }
 
-    foreach (['YoothemeElementDefinitionLoader', 'YoothemePropsValidator', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait', 'AbstractTemplateElementWriteTool'] as $file) {
+    foreach (['YoothemeElementDefinitionLoader', 'YoothemePropsValidator', 'YoothemeBoot', 'YoothemeElementSchemaSource', 'YoothemeElementPlacement', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait', 'AbstractTemplateElementWriteTool'] as $file) {
         require_once "{$plugin}/{$file}.php";
     }
 

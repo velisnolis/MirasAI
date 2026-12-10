@@ -16,10 +16,15 @@ require_once $root . '/packages/mirasai-wp/src/Tool/AbstractTool.php';
 require_once $root . '/packages/mirasai-wp/src/Tool/TemplateElementSourceSupportTrait.php';
 require_once $root . '/packages/mirasai-wp/src/Tool/TemplateReadTool.php';
 require_once $root . '/packages/mirasai-wp/src/Tool/YoothemePropsValidator.php';
+require_once $root . '/packages/mirasai-wp/src/Tool/YoothemeElementSchemaSource.php';
+require_once $root . '/packages/mirasai-wp/src/Tool/YoothemeElementPlacement.php';
 require_once $root . '/packages/mirasai-wp/src/Tool/AbstractTemplateElementWriteTool.php';
 require_once $root . '/packages/mirasai-joomla/packages/lib_mirasai/src/Tool/ToolInterface.php';
 require_once $root . '/packages/mirasai-joomla/packages/lib_mirasai/src/Tool/AbstractTool.php';
 require_once $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool/YoothemePropsValidator.php';
+require_once $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool/YoothemeBoot.php';
+require_once $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool/YoothemeElementSchemaSource.php';
+require_once $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool/YoothemeElementPlacement.php';
 require_once $root . '/packages/mirasai-joomla/packages/plg_mirasai_yootheme/src/Tool/AbstractTemplateElementWriteTool.php';
 
 $fails = 0;

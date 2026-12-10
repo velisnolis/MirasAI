@@ -15,7 +15,7 @@ class TemplateReadTool extends AbstractTool
 
     public function getDescription(): string
     {
-        return 'Reads one YOOtheme Builder layout by storage selector. Use one of key, post_id, or widget_id. Returns translatable_nodes for template/translate and template/widget-translate workflows. mode=outline returns a nested type/path/title tree with no props; mode=bindings_only returns Dynamic Source bindings only. Both carry status on an element the Builder keeps but does not output, so a disabled row is visible without reading its props; bindings_only adds disabled_by for a binding sitting inside a disabled ancestor. The etag is always the full layout.';
+        return 'Reads one YOOtheme Builder layout by storage selector. Use one of key, post_id, or widget_id. Returns translatable_nodes for template/translate and template/widget-translate workflows. mode=outline returns a nested type/path/title tree with no props; mode=bindings_only returns Dynamic Source bindings only. Both carry status on an element the Builder keeps but does not output, so a disabled row is visible without reading its props; bindings_only adds disabled_by for a binding sitting inside a disabled ancestor. The etag is always the full layout. since takes an earlier etag and answers what changed, element by element, instead of the layout.';
     }
 
     public function getInputSchema(): array
@@ -24,6 +24,7 @@ class TemplateReadTool extends AbstractTool
             'type' => 'object',
             'properties' => array_merge($this->targetSelectorSchema(), [
                 'mode' => YoothemeElementNavigator::readModeSchemaProperty(),
+                'since' => LayoutDiff::sinceSchemaProperty(),
             ]),
         ];
     }
@@ -40,10 +41,28 @@ class TemplateReadTool extends AbstractTool
             return $mode;
         }
 
+        $since = LayoutDiff::sinceArgument($arguments);
+
+        if (is_array($since)) {
+            return $since;
+        }
+
         $target = (new YoothemeWpHelper())->resolveTarget($arguments);
 
         if (isset($target['error'])) {
             return $target;
+        }
+
+        if ($since !== null) {
+            $base = ['storage' => $target['storage'], 'id' => $target['id'], 'label' => $target['label'], 'etag' => $target['etag']];
+            $atSince = hash_equals((string) $target['etag'], $since)
+                ? null
+                : (new LayoutSnapshots())->layoutAtEtag((string) $target['storage'], (string) $target['id'], $since);
+            $changes = LayoutDiff::changesSince($since, (string) $target['etag'], $atSince, is_array($target['layout']) ? $target['layout'] : ['type' => 'layout']);
+
+            if ($changes !== null) {
+                return $base + $changes;
+            }
         }
 
         $response = [
@@ -78,6 +97,10 @@ class TemplateReadTool extends AbstractTool
         }
 
         $response['translation_coverage_warnings'] = (new YoothemeLayoutProcessor())->getTranslationCoverageWarnings($target['layout']);
+
+        if ($since !== null) {
+            $response['since'] = LayoutDiff::sinceNotFound($since);
+        }
 
         if ($mode['mode'] === 'full') {
             return $response;

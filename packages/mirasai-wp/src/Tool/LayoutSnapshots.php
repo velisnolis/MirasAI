@@ -465,6 +465,45 @@ final class LayoutSnapshots
     }
 
     /**
+     * The layout the target had when its read etag was $etag, from the newest kept snapshot taken at that etag: the
+     * state right before a MirasAI write or restore. Null when no kept snapshot has it. rest_changed says whether a
+     * template's or widget's name, conditions, language or status changed since; null when that cannot be told.
+     *
+     * @return array{layout: array<string, mixed>, snapshot_id: int, created_at: int, rest_changed: bool|null}|null
+     */
+    public function layoutAtEtag(string $storage, string $targetId, string $etag): ?array
+    {
+        if ($etag === '' || !LayoutSnapshotStore::isAvailable()) {
+            return null;
+        }
+
+        foreach ($this->store->listFor($storage, $targetId, LayoutSnapshotMath::MAX_PER_TARGET) as $row) {
+            if (!is_string($row['etag_before'] ?? null) || !hash_equals($row['etag_before'], $etag)) {
+                continue;
+            }
+
+            $full = $this->store->get((int) $row['id']);
+            $fields = $full['payload']['fields'] ?? null;
+            $layout = is_array($fields) ? $this->decodeLayout((string) $row['kind'], $fields) : null;
+
+            if ($layout === null) {
+                continue;
+            }
+
+            $restChanged = null;
+            $captured = is_string($row['rest_fingerprint'] ?? null) ? $this->capture($storage, $targetId) : null;
+
+            if (isset($captured['record'], $captured['layout_field'])) {
+                $restChanged = !hash_equals($row['rest_fingerprint'], LayoutSnapshotMath::restFingerprint($captured['record'], $captured['layout_field'], $captured['kind']));
+            }
+
+            return ['layout' => $layout, 'snapshot_id' => (int) $row['id'], 'created_at' => (int) $row['created_at'], 'rest_changed' => $restChanged];
+        }
+
+        return null;
+    }
+
+    /**
      * After an exception between begin() and the end of the write: mark the snapshot uncertain and purge, if the
      * database still answers. The caller returns the snapshot_id either way.
      *
