@@ -172,30 +172,64 @@ final class LayoutDiff
      */
     private static function gap(array $a, array $b, int $fromA, int $toA, int $fromB, int $toB, string $oldPath, string $newPath, array &$changes): void
     {
-        $next = $fromB;
         $oldIds = [];
+        $kept = [];
+        $next = $fromB;
 
         for ($i = $fromA; $i < $toA; $i++) {
-            if (self::id($a[$i]) !== null) {
-                $oldIds[self::id($a[$i])] = true;
+            $id = self::id($a[$i]);
+
+            if ($id === null) {
+                continue;
+            }
+
+            $oldIds[$id] = true;
+
+            // A child that keeps its props.id is the same element, as long as the order allows it.
+            for ($j = $next; $j < $toB; $j++) {
+                if (self::type($b[$j]) === self::type($a[$i]) && self::id($b[$j]) === $id) {
+                    $kept[] = [$i, $j];
+                    $next = $j + 1;
+                    break;
+                }
             }
         }
 
+        $i = $fromA;
+        $j = $fromB;
+
+        foreach ([...$kept, [$toA, $toB]] as [$keptA, $keptB]) {
+            self::byType($a, $b, $i, $keptA, $j, $keptB, $oldIds, $oldPath, $newPath, $changes);
+
+            if ($keptA < $toA) {
+                self::walk($a[$keptA], $b[$keptB], self::childPath($oldPath, $a[$keptA], $keptA), self::childPath($newPath, $b[$keptB], $keptB), $changes);
+            }
+
+            $i = $keptA + 1;
+            $j = $keptB + 1;
+        }
+    }
+
+    /**
+     * Between children that keep their id: same-type ones in order are the same element, unless the new one keeps
+     * another old element's id; the rest were removed or added.
+     *
+     * @param list<array<string, mixed>> $a
+     * @param list<array<string, mixed>> $b
+     * @param array<string, true> $oldIds
+     * @param list<array<string, mixed>> $changes
+     */
+    private static function byType(array $a, array $b, int $fromA, int $toA, int $fromB, int $toB, array $oldIds, string $oldPath, string $newPath, array &$changes): void
+    {
+        $next = $fromB;
+
         for ($i = $fromA; $i < $toA; $i++) {
             $match = null;
-            $id = self::id($a[$i]);
-
-            // The same id first; failing that, the first of the type that does not keep another old element's id.
-            for ($j = $next; $j < $toB && $id !== null && $match === null; $j++) {
-                if (self::type($b[$j]) === self::type($a[$i]) && self::id($b[$j]) === $id) {
-                    $match = $j;
-                }
-            }
 
             for ($j = $next; $j < $toB && $match === null; $j++) {
                 $other = self::id($b[$j]);
 
-                if (self::type($b[$j]) === self::type($a[$i]) && ($other === null || $other === $id || !isset($oldIds[$other]))) {
+                if (self::type($b[$j]) === self::type($a[$i]) && ($other === null || !isset($oldIds[$other]))) {
                     $match = $j;
                 }
             }
