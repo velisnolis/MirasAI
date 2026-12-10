@@ -1329,7 +1329,10 @@ hi ha una pestanya del Builder oberta. El que passa en desar depèn del destí:
 Es pot detectar: a `template/snapshot-list`, el snapshot de l'escriptura perduda
 surt amb `matches_current_state: false` sense cap snapshot posterior, i el dry
 run de `template/snapshot-restore` avisa que l'estat actual no ve de cap
-snapshot (ve del Builder o d'una altra via). Restaurar no recupera l'escriptura:
+snapshot (ve del Builder o d'una altra via). Això sol no prova que el canvi
+s'hagi perdut: canviar el nom, les condicions o l'estat d'una plantilla també
+dona `false`. Abans de repetir l'escriptura, cal veure que el canvi no hi és, amb
+`template/read` i `since` (F-051) o amb `template/element-read`. Restaurar no recupera l'escriptura:
 els snapshots guarden el layout d'abans de cada escriptura de MirasAI, no el
 resultat.
 

@@ -65,6 +65,11 @@ foreach (['wordpress' => 'Mirasai\\WordPress\\Tool\\LayoutDiff', 'joomla' => 'Mi
     $shifted = $D::compare($old, inColumn([el('text', 'new'), el('headline', 'A'), el('text', 'B'), el('text', 'C'), el('headline', 'D2')]));
     check(($shifted['changes'][1] ?? null) === ['op' => 'update', 'path' => COLUMN . '>headline[4]', 'old_path' => COLUMN . '>headline[3]', 'type' => 'headline', 'props' => ['content' => ['from' => 'D', 'to' => 'D2']]], "$host: a change after a shift gives path and old_path");
 
+    $byId = $D::compare(inColumn([['type' => 'text', 'props' => ['id' => 'old', 'content' => 'a']]]), inColumn([['type' => 'text', 'props' => ['id' => 'new', 'content' => 'n']], ['type' => 'text', 'props' => ['id' => 'old', 'content' => 'b']]]));
+    check(array_column($byId['changes'], 'op') === ['add', 'update'] && ($byId['changes'][1]['old_path'] ?? null) === COLUMN . '>text[0]' && ($byId['changes'][1]['path'] ?? null) === COLUMN . '>text[1]', "$host: an element inserted before an edited one with a props.id is the addition, not the edit");
+    $renamed = $D::compare(inColumn([['type' => 'text', 'props' => ['id' => 'x', 'content' => 'a']]]), inColumn([['type' => 'text', 'props' => ['id' => 'y', 'content' => 'a']]]));
+    check(($renamed['changes'][0]['props']['id'] ?? null) === ['from' => 'x', 'to' => 'y'], "$host: an id that changed is still the same element");
+
     $props = $D::compare(inColumn([['type' => 'text', 'props' => ['content' => 'x', 'margin' => 'small']]]), inColumn([['type' => 'text', 'props' => ['content' => 'x', 'status' => 'disabled']]]));
     check(($props['changes'][0]['props'] ?? null) === ['margin' => ['from' => 'small'], 'status' => ['to' => 'disabled']], "$host: a prop that is gone has only from, a new one only to");
 

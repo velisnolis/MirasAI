@@ -183,6 +183,15 @@ $saveLoopCause = static function (array $playbook): string {
 expectPlaybookContains('wordpress open-Builder cause names the widget save', $saveLoopCause($playbooks['wordpress']), 'template or widget it never asks');
 expectPlaybookContains('wordpress open-Builder cause names fallback_content stale', $saveLoopCause($playbooks['wordpress']), 'fallback_content stale');
 expectPlaybookContains('joomla open-Builder cause names the module save', $saveLoopCause($playbooks['joomla']), 'template or module it never asks');
+foreach ($playbooks as $platform => $playbook) {
+    $saveLoopFix = '';
+    foreach ($playbook['anti_loops'] as $loop) {
+        if (($loop['id'] ?? '') === 'builder_save_drops_write') {
+            $saveLoopFix = (string) ($loop['fix'] ?? '');
+        }
+    }
+    expectPlaybookContains("{$platform} open-Builder fix checks the change is gone before writing again", $saveLoopFix, 'check that your change is gone');
+}
 
 $wpInstructions = WordPressPlaybook::initializeInstructions();
 expectPlaybook('WordPress initialize is exactly four invariants', explode("\n", $wpInstructions), [

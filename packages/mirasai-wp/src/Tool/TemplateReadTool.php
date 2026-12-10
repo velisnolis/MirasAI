@@ -20,13 +20,16 @@ class TemplateReadTool extends AbstractTool
 
     public function getInputSchema(): array
     {
-        return [
-            'type' => 'object',
-            'properties' => array_merge($this->targetSelectorSchema(), [
-                'mode' => YoothemeElementNavigator::readModeSchemaProperty(),
-                'since' => LayoutDiff::sinceSchemaProperty(),
-            ]),
-        ];
+        $properties = array_merge($this->targetSelectorSchema(), [
+            'mode' => YoothemeElementNavigator::readModeSchemaProperty(),
+        ]);
+
+        // since is template/read's alone: element-list and summary inherit this schema and do not answer it.
+        if (static::class === self::class) {
+            $properties['since'] = LayoutDiff::sinceSchemaProperty();
+        }
+
+        return ['type' => 'object', 'properties' => $properties];
     }
 
     /**

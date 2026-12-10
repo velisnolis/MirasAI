@@ -10,7 +10,7 @@ namespace Mirasai\WordPress\Tool;
  * template/read since uses it through the since* helpers below.
  *
  * Children are matched in order: first the ones that are identical, then, between those, ones of the same type,
- * which are compared prop by prop. An element that moved shows as removed where it was and added where it is.
+ * which are compared prop by prop; one with a props.id goes with the one that keeps that id. An element that moved shows as removed where it was and added where it is.
  * path is a path in the newer layout, old_path one in the older.
  *
  * Mirrored in lib_mirasai. Both copies must stay free of WordPress and Joomla calls and identical apart from
@@ -173,14 +173,30 @@ final class LayoutDiff
     private static function gap(array $a, array $b, int $fromA, int $toA, int $fromB, int $toB, string $oldPath, string $newPath, array &$changes): void
     {
         $next = $fromB;
+        $oldIds = [];
+
+        for ($i = $fromA; $i < $toA; $i++) {
+            if (self::id($a[$i]) !== null) {
+                $oldIds[self::id($a[$i])] = true;
+            }
+        }
 
         for ($i = $fromA; $i < $toA; $i++) {
             $match = null;
+            $id = self::id($a[$i]);
 
-            for ($j = $next; $j < $toB; $j++) {
-                if (self::type($b[$j]) === self::type($a[$i])) {
+            // The same id first; failing that, the first of the type that does not keep another old element's id.
+            for ($j = $next; $j < $toB && $id !== null && $match === null; $j++) {
+                if (self::type($b[$j]) === self::type($a[$i]) && self::id($b[$j]) === $id) {
                     $match = $j;
-                    break;
+                }
+            }
+
+            for ($j = $next; $j < $toB && $match === null; $j++) {
+                $other = self::id($b[$j]);
+
+                if (self::type($b[$j]) === self::type($a[$i]) && ($other === null || $other === $id || !isset($oldIds[$other]))) {
+                    $match = $j;
                 }
             }
 
@@ -304,6 +320,14 @@ final class LayoutDiff
     private static function childPath(string $parentPath, array $element, int $index): string
     {
         return $parentPath . '>' . self::type($element) . '[' . $index . ']';
+    }
+
+    /** @param array<string, mixed> $node */
+    private static function id(array $node): ?string
+    {
+        $id = $node['props']['id'] ?? null;
+
+        return is_string($id) && $id !== '' ? $id : null;
     }
 
     /** @param array<string, mixed> $node */

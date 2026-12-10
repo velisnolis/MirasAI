@@ -51,6 +51,7 @@ namespace {
     use Mirasai\WordPress\Tool\TemplateElementListTool;
     use Mirasai\WordPress\Tool\TemplateElementUpdatePropsTool;
     use Mirasai\WordPress\Tool\TemplateReadTool;
+    use Mirasai\WordPress\Tool\TemplateSummaryTool;
     use Mirasai\WordPress\Tool\TemplateSnapshotListTool;
     use Mirasai\WordPress\Tool\TemplateSnapshotRestoreTool;
     use Mirasai\WordPress\Tool\YoothemeWpHelper;
@@ -246,7 +247,7 @@ namespace {
     foreach ([
         'ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator',
         'YoothemePropsValidator', 'YoothemeElementSchemaSource', 'YoothemeElementPlacement', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait',
-        'YoothemeLayoutProcessor', 'TemplateReadTool', 'TemplateElementListTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'LayoutDiff',
+        'YoothemeLayoutProcessor', 'TemplateReadTool', 'TemplateElementListTool', 'TemplateSummaryTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'LayoutDiff',
         'AbstractTemplateElementWriteTool', 'TemplateElementUpdatePropsTool', 'TemplateSnapshotListTool', 'TemplateSnapshotRestoreTool',
     ] as $file) {
         require_once "{$wp}/{$file}.php";
@@ -555,6 +556,8 @@ namespace {
     check('a renamed template says rest_changed', $readSince(['since' => $etag0])['since']['rest_changed'] ?? null, true);
     check('an empty since is refused', $readSince(['since' => ' '])['code'] ?? null, 'invalid_since');
     check('element-list does not take since', array_key_exists('since', (new TemplateElementListTool())->getInputSchema()['properties']), false);
+    check('summary does not take since', array_key_exists('since', (new TemplateSummaryTool())->getInputSchema()['properties']), false);
+    check('template/read does', array_key_exists('since', (new TemplateReadTool())->getInputSchema()['properties']), true);
 
     $db = freshTable();
     $db->installed = false;
