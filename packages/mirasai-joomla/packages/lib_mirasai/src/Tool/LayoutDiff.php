@@ -10,7 +10,9 @@ namespace Mirasai\Library\Tool;
  * template/read since uses it through the since* helpers below.
  *
  * Children are matched in order: first the ones that are identical, then, between those, ones of the same type,
- * which are compared prop by prop; one with a props.id goes with the one that keeps that id. An element that moved shows as removed where it was and added where it is.
+ * which are compared prop by prop. Between two identical ones, the pairing kept is the one with the most pairs and,
+ * among those, the most children keeping their props.id. An element that moved shows as removed where it was and
+ * added where it is.
  * path is a path in the newer layout, old_path one in the older.
  *
  * Mirrored in mirasai-wp. Both copies must stay free of WordPress and Joomla calls and identical apart from
@@ -163,8 +165,8 @@ final class LayoutDiff
     }
 
     /**
-     * Children between two identical pairs: same-type ones in order are the same element, changed; the rest were
-     * removed or added.
+     * Children between two identical pairs: paired ones are the same element, changed; the rest were removed or
+     * added.
      *
      * @param list<array<string, mixed>> $a
      * @param list<array<string, mixed>> $b
@@ -173,83 +175,64 @@ final class LayoutDiff
     private static function gap(array $a, array $b, int $fromA, int $toA, int $fromB, int $toB, string $oldPath, string $newPath, array &$changes): void
     {
         $oldIds = [];
-        $kept = [];
-        $next = $fromB;
 
         for ($i = $fromA; $i < $toA; $i++) {
-            $id = self::id($a[$i]);
-
-            if ($id === null) {
-                continue;
-            }
-
-            $oldIds[$id] = true;
-
-            // A child that keeps its props.id is the same element, as long as the order allows it.
-            for ($j = $next; $j < $toB; $j++) {
-                if (self::type($b[$j]) === self::type($a[$i]) && self::id($b[$j]) === $id) {
-                    $kept[] = [$i, $j];
-                    $next = $j + 1;
-                    break;
-                }
+            if (self::id($a[$i]) !== null) {
+                $oldIds[self::id($a[$i])] = true;
             }
         }
 
-        $i = $fromA;
-        $j = $fromB;
+        // The ordered pairing with the most matches; among those, the one that keeps the most props.id.
+        $n = $toA - $fromA;
+        $m = $toB - $fromB;
+        $match = $n + $m + 1;
+        $best = array_fill(0, $n + 1, array_fill(0, $m + 1, 0));
 
-        foreach ([...$kept, [$toA, $toB]] as [$keptA, $keptB]) {
-            self::byType($a, $b, $i, $keptA, $j, $keptB, $oldIds, $oldPath, $newPath, $changes);
-
-            if ($keptA < $toA) {
-                self::walk($a[$keptA], $b[$keptB], self::childPath($oldPath, $a[$keptA], $keptA), self::childPath($newPath, $b[$keptB], $keptB), $changes);
+        for ($i = $n - 1; $i >= 0; $i--) {
+            for ($j = $m - 1; $j >= 0; $j--) {
+                $weight = self::pairWeight($a[$fromA + $i], $b[$fromB + $j], $oldIds, $match);
+                $best[$i][$j] = max($best[$i + 1][$j], $best[$i][$j + 1], $weight > 0 ? $best[$i + 1][$j + 1] + $weight : 0);
             }
+        }
 
-            $i = $keptA + 1;
-            $j = $keptB + 1;
+        $i = 0;
+        $j = 0;
+
+        while ($i < $n || $j < $m) {
+            $weight = $i < $n && $j < $m ? self::pairWeight($a[$fromA + $i], $b[$fromB + $j], $oldIds, $match) : 0;
+
+            if ($weight > 0 && $best[$i][$j] === $best[$i + 1][$j + 1] + $weight) {
+                $ai = $fromA + $i++;
+                $bj = $fromB + $j++;
+                self::walk($a[$ai], $b[$bj], self::childPath($oldPath, $a[$ai], $ai), self::childPath($newPath, $b[$bj], $bj), $changes);
+            } elseif ($j >= $m || ($i < $n && $best[$i][$j] === $best[$i + 1][$j])) {
+                $ai = $fromA + $i++;
+                $changes[] = ['op' => 'remove', 'old_path' => self::childPath($oldPath, $a[$ai], $ai), 'type' => self::type($a[$ai])];
+            } else {
+                $bj = $fromB + $j++;
+                $changes[] = self::added($newPath, $b[$bj], $bj);
+            }
         }
     }
 
     /**
-     * Between children that keep their id: same-type ones in order are the same element, unless the new one keeps
-     * another old element's id; the rest were removed or added.
+     * How much pairing an old child with a new one is worth: 0 when they cannot be the same element (another type, or
+     * the new one keeps another old child's id), $match for a pair, one more when it keeps its props.id.
      *
-     * @param list<array<string, mixed>> $a
-     * @param list<array<string, mixed>> $b
+     * @param array<string, mixed> $old
+     * @param array<string, mixed> $new
      * @param array<string, true> $oldIds
-     * @param list<array<string, mixed>> $changes
      */
-    private static function byType(array $a, array $b, int $fromA, int $toA, int $fromB, int $toB, array $oldIds, string $oldPath, string $newPath, array &$changes): void
+    private static function pairWeight(array $old, array $new, array $oldIds, int $match): int
     {
-        $next = $fromB;
+        $oldId = self::id($old);
+        $newId = self::id($new);
 
-        for ($i = $fromA; $i < $toA; $i++) {
-            $match = null;
-
-            for ($j = $next; $j < $toB && $match === null; $j++) {
-                $other = self::id($b[$j]);
-
-                if (self::type($b[$j]) === self::type($a[$i]) && ($other === null || !isset($oldIds[$other]))) {
-                    $match = $j;
-                }
-            }
-
-            if ($match === null) {
-                $changes[] = ['op' => 'remove', 'old_path' => self::childPath($oldPath, $a[$i], $i), 'type' => self::type($a[$i])];
-                continue;
-            }
-
-            for ($j = $next; $j < $match; $j++) {
-                $changes[] = self::added($newPath, $b[$j], $j);
-            }
-
-            self::walk($a[$i], $b[$match], self::childPath($oldPath, $a[$i], $i), self::childPath($newPath, $b[$match], $match), $changes);
-            $next = $match + 1;
+        if (self::type($old) !== self::type($new) || ($newId !== null && $newId !== $oldId && isset($oldIds[$newId]))) {
+            return 0;
         }
 
-        for ($j = $next; $j < $toB; $j++) {
-            $changes[] = self::added($newPath, $b[$j], $j);
-        }
+        return $match + ($oldId !== null && $oldId === $newId ? 1 : 0);
     }
 
     /**
