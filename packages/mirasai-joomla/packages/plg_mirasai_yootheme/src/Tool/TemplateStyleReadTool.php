@@ -75,6 +75,7 @@ class TemplateStyleReadTool extends AbstractTool
             'overrides' => $overrides,
             'available' => $helper->availableStyles(),
             'compiled' => $compiled,
+            'snapshot_readiness' => $helper->snapshotReadiness(),
             'fonts' => $helper->fonts(),
             'storage' => [
                 'table' => '#__template_styles',

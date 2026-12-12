@@ -382,6 +382,24 @@ test('style-update compiles first and sends a hash-bound dry-run to the host', a
   assert.match(hostCall.args.compile_provenance.sources_sha256, /^[a-f0-9]{64}$/);
   assert.equal(result.preview.compile.sources_sha256, hostCall.args.compile_provenance.sources_sha256);
   assert.equal(result.preview.compiled_css, undefined);
+  const blocked = {
+    async callTool(name, args) {
+      assert.notEqual(name, 'template/style-update');
+      const reply = await client.callTool(name, args);
+      if (name === 'template/style-sources') {
+        reply.structuredContent.snapshot_readiness = {
+          ready: false, code: 'snapshot_directory_unavailable', action_required: 'Check the backup directory.',
+        };
+      }
+      return reply;
+    },
+  };
+  const failed = await updateStyle({
+    client: blocked, siteUrl: 'https://example.test', ifMatch: 'etag-123',
+    dryRun: true, expectedWorkerSha256: sha256(worker),
+  });
+  assert.equal(failed.code, 'snapshot_directory_unavailable');
+  assert.equal(failed.stage, 'snapshot');
 });
 
 test('style-update refuses a real write without explicit guarded confirmation', async () => {

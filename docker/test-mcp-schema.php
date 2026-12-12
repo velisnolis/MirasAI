@@ -20,6 +20,9 @@ require_once $yoothemeToolSrc . '/AbstractTemplateElementWriteTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementAddTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementUpdatePropsTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementMoveTool.php';
+require_once $libSrc . '/Tool/MenuItemListTool.php';
+require_once $libSrc . '/Tool/MenuItemSaveTool.php';
+require_once $yoothemeToolSrc . '/TemplateElementTransferTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementCloneTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementDeleteTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementReplaceChildrenTool.php';
@@ -37,6 +40,7 @@ use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementCloneTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementDeleteTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementListTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementMoveTool;
+use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementTransferTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementReplaceChildrenTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementSourceSetTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementUpdatePropsTool;
@@ -144,6 +148,34 @@ expect('read tool exposes annotations readOnlyHint', $readOnlyDecoded['annotatio
 expect('read tool exposes annotations destructiveHint', $readOnlyDecoded['annotations']['destructiveHint'] ?? null, false);
 expect('read tool exposes annotations idempotentHint', $readOnlyDecoded['annotations']['idempotentHint'] ?? null, true);
 
+$menuClass = \Mirasai\Library\Tool\MenuItemSaveTool::class;
+$menuSchema = schemaForToolWithoutConstructor($menuClass);
+expect('menu writes require the tree etag', $menuSchema['required'], ['operation', 'if_match']);
+expect('menu advertises preview_token', isset($menuSchema['properties']['preview_token']), true);
+$menuTool = (new ReflectionClass($menuClass))->newInstanceWithoutConstructor();
+$menuPlan = new ReflectionMethod($menuClass, 'plan');
+$menuVerify = new ReflectionMethod($menuClass, 'verified');
+$rows = [];
+foreach ([1 => 'ca-ES', 2 => 'es-ES', 3 => 'en-GB'] as $id => $language) {
+    $rows[$id] = ['id' => $id, 'language' => $language, 'checked_out' => null, 'published' => 0,
+        'associations' => array_values(array_diff([1, 2, 3], [$id]))];
+}
+$associate = ['operation' => 'associate', 'id' => 1, 'associations' => []];
+$state = ['items' => $rows, 'enabled' => false];
+expect('filter off refuses associations', $menuPlan->invoke($menuTool, $associate, $state)['code'], 'associations_disabled');
+$state['enabled'] = true;
+$detach = $menuPlan->invoke($menuTool, $associate, $state);
+expect('detach keeps the other two languages together', $detach['groups'], [[1], [2, 3]]);
+expect('unchanged DB after detach fails verification', $menuVerify->invoke(null, $detach, $rows, 1), false);
+$rows[1]['associations'] = [];
+$rows[2]['associations'] = [3];
+$rows[3]['associations'] = [2];
+expect('both directions verified', $menuVerify->invoke(null, $detach, $rows, 1), true);
+$rows[3]['associations'] = [];
+expect('one-way peer link fails verification', $menuVerify->invoke(null, $detach, $rows, 1), false);
+$associate['associations'] = [2];
+expect('a partial group cannot orphan the third language', $menuPlan->invoke($menuTool, $associate, $state)['code'], 'invalid_associations');
+
 echo "\n=== Joomla YOOtheme element write schemas ===\n";
 
 $joomlaElementWriteSchemas = [
@@ -152,6 +184,7 @@ $joomlaElementWriteSchemas = [
     'element-add' => [TemplateElementAddTool::class, ['if_match', 'element']],
     'element-update-props' => [TemplateElementUpdatePropsTool::class, ['path', 'if_match', 'props']],
     'element-move' => [TemplateElementMoveTool::class, ['path', 'if_match']],
+    'element-transfer' => [TemplateElementTransferTool::class, ['path', 'if_match', 'operation', 'destination', 'destination_if_match', 'parent_path']],
     'element-clone' => [TemplateElementCloneTool::class, ['path', 'if_match']],
     'element-delete' => [TemplateElementDeleteTool::class, ['path', 'if_match']],
     'element-replace-children' => [TemplateElementReplaceChildrenTool::class, ['if_match', 'children']],

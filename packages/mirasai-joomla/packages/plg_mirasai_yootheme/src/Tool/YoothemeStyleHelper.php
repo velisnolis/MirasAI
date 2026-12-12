@@ -35,6 +35,29 @@ class YoothemeStyleHelper
         $this->siteRoot = rtrim($resolvedRoot, '/');
     }
 
+    private function snapshotBase(): string
+    {
+        return dirname($this->siteRoot) . '/mirasai-backups/style';
+    }
+
+    /** Read-only estimate. Only the write can prove that mkdir and file creation succeed. */
+    public function snapshotReadiness(): array
+    {
+        $base = $this->snapshotBase();
+        $dir = $base;
+        while (!file_exists($dir) && !is_link($dir) && dirname($dir) !== $dir) {
+            $dir = dirname($dir);
+        }
+        if (!is_dir($dir) || !is_writable($dir) || !is_executable($dir)) {
+            return [
+                'ready' => false, 'code' => 'snapshot_directory_unavailable',
+                'action_required' => 'Prepare mirasai-backups/style outside the site root for the PHP account (0700), then retry template/style-read.',
+            ];
+        }
+
+        return ['ready' => true, 'exists' => $base === $dir];
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -1066,7 +1089,7 @@ class YoothemeStyleHelper
      */
     private function createStyleSnapshot(int $templateStyleId, string $encodedParams, array $files): array
     {
-        $base = dirname($this->siteRoot) . '/mirasai-backups/style';
+        $base = $this->snapshotBase();
         $snapshotId = sprintf(
             'joomla-style-%d-%s-%s',
             $templateStyleId,

@@ -49,17 +49,61 @@ Capabilities are not “MirasAI is installed ⇒ everything works”. They depen
 
 `site/public-fetch` only fetches URLs on the site's own host. A text missing with `cache_bust=false` but present with `cache_bust=true` means a page cache is serving an old copy. Missing both ways means the write did not reach that URL or the page is not public.
 
-Every Builder write returns `new_etag`, which is the `if_match` of the next write to that layout: there is no need to read the layout again in between. A path counts the position among all the children of the parent, not among those of the same type (`text[2]` is the third child); from 0.14.0 a path that does not resolve comes back with `available_children` and, when it can be told, `did_you_mean`. A write to a page or article reports `fallback_content`: `stale` means the plain HTML that search reads still holds the old text.
+Each changed Builder layout returns `new_etag`, which is the `if_match` of the next write to that layout: there is no need to read the layout again in between. A path counts the position among all the children of the parent, not among those of the same type (`text[2]` is the third child); from 0.14.0 a path that does not resolve comes back with `available_children` and, when it can be told, `did_you_mean`. A write to a page or article reports `fallback_content`: `stale` means the plain HTML that search reads still holds the old text.
 
-`content/update` changes nothing but the status, parent and slug of a page, or the state of an article: no title, no content, no trash, no new pages. Its preview gives the permalink before and after; it does not look for links to the old URL. Media uploads, and creating, editing or reordering menu items, have no MirasAI tool: use the CMS, its own API or its CLI. On Joomla, assigning a menu to a YOOtheme position has no tool yet.
+`content/update` changes nothing but the status, parent and slug of a page, or the state of an article: no title, no content, no trash, no new pages. Its preview gives the permalink before and after; it does not look for links to the old URL. Use the CMS for media uploads and WordPress menus. For Joomla menus see [guarded operations](#guarded-operations). On Joomla, assigning a menu to a YOOtheme position has no tool yet.
 
 Builder JSON and Style `theme.css` are different systems. Changing an element does not compile LESS. Changing `@less` / `custom_less` does not update the Builder.
+
+## Guarded operations
+
+Available since 0.20.0. Check `tools/list` with the intended credential and use `--refresh` with mcp2cli after updating the host. For both tools below, send `dry_run=true`, review the result and send the same arguments with `dry_run=false`, `confirm_guarded_write=true` and the returned `preview_token`.
+
+### Builder transfers
+
+Use `template/element-transfer` between different layouts on the same site. Get both ETags from `template/read`. Each layout takes one selector, either `key`, Joomla's `article_id` or `module_id`, or WordPress's `post_id` or `widget_id`. Example preview arguments follow.
+
+```json
+{
+  "article_id": 19, "path": "root>section[0]", "if_match": "<article etag>",
+  "destination": {"module_id": 110}, "destination_if_match": "<module etag>",
+  "operation": "copy", "parent_path": "root", "position": "append", "dry_run": true
+}
+```
+
+Use `prepend` to insert first. Check IDs and dynamic sources in the new context. A `move` verifies the destination before removing the source. Read the resulting ETags and snapshot IDs under `destination` and `removal`. The two writes are separate. On `partial_move` or `copy_verification_failed`, inspect both layouts and snapshots before deciding how to recover.
+
+If a confirmed Builder element write loses its reply, resend the identical confirmation. `already_applied` means the saved request fingerprint and the previous and current ETags match. A completed move requires proof on both sides. On `stale_etag`, read again and preview the revised change.
+
+### Joomla menus
+
+Use an administrator credential. `menu/item-list` accepts optional `id` or `menutype` filters. Pass its site menu tree ETag as `if_match` to `menu/item-save`. Choose one operation.
+
+- `create` adds an unpublished URL item. Supply `menutype`, `title`, `alias` (lowercase ASCII letters, digits and hyphens) and `link` (HTTP(S), root-relative path or fragment). Optional fields are `language` and `parent_id`.
+- `update` takes `id` and a title or a link. Only URL items accept link changes.
+- `order` places `id` after its sibling `after_id`.
+- `associate` takes `id` and the complete list of peer IDs in `associations`, one item per language. Enable Language Filter and item associations first. An empty array detaches this item and preserves the remaining group.
+
+Read back the item and affected peers. Joomla handles tree creation and ordering with its own locks. If a structural change fails, inspect the tree before retrying.
+
+### Style backups
+
+Check `system/diagnose` under `yootheme.style_snapshot` on Joomla or `services.yootheme.style_snapshot` on WordPress or `snapshot_readiness` in Style reads, sources and router previews. When `ready=false`, resolve the reported filesystem issue before applying a style. The write still checks the backup at execution time.
+
+## Restricted profiles
+
+Both hosts accept optional per-site tokens. Use a distinct random token per site and profile (32 random bytes encoded as hex) and store it in 1Password. Configure only its lowercase SHA-256 hex digest on the host as a PHP constant or environment variable. Hash the exact token without a trailing newline. Leave both settings absent to disable these profiles.
+
+- `MIRASAI_MONITOR_TOKEN_SHA256` allows system info and diagnosis, sandbox and elevation status, and template audit.
+- `MIRASAI_BUILDER_TOKEN_SHA256` adds layout and element reads, schema inspection, property updates, add, move, clone, transfer and delete. Use it only with trusted editors. It can change live markup across the site. Database queries, sandbox execution, menu changes, Style writes and snapshot restores require other credentials.
+
+Send the original token over HTTPS in `X-Joomla-Token` on Joomla's MirasAI plugin or standalone endpoint, or `X-MirasAI-Token` on WordPress. These profiles apply to MirasAI tools independently of CMS user roles. Check the filtered `tools/list` for actual access. Remove the corresponding digest to revoke the token and reload the PHP environment if needed.
 
 ## Depends on
 
 **Host HTTP**
 
-- Authenticated MCP. WordPress: Application Password + `manage_options`. Joomla: Super User API token.
+- Full MCP access uses a WordPress Application Password with `manage_options` or a Joomla Super User API token. Restricted profiles use separate credentials.
 - Anonymous `401`/`503` is a lock or missing auth, not “plugin missing”. Locked staging sites often 503 the frontend and unauthenticated REST while authenticated MCP still works.
 - The files on disk. A GitHub Release ZIP older than this playbook will not mention it.
 

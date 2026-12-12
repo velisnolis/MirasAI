@@ -145,6 +145,7 @@ class TemplateStyleSourcesTool extends AbstractTool
                 ],
                 'precedence' => 'render() merges {...callerVars, ...styleVars}: style vars win.',
             ],
+            'snapshot_readiness' => $helper->snapshotReadiness(),
             'etag' => $helper->etag($config, $compiled),
         ];
     }

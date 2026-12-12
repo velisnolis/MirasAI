@@ -9,6 +9,8 @@ use Mirasai\Library\Tool\LayoutSnapshots;
 use Mirasai\Library\Tool\YooThemeElementNavigator;
 use Mirasai\Library\Tool\YooThemeHelper;
 
+use Mirasai\Library\Mcp\PreviewToken;
+
 abstract class AbstractTemplateElementWriteTool extends AbstractTool
 {
     protected YooThemeHelper $yooHelper;
@@ -40,6 +42,34 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         } finally {
             $this->layoutInMemory = null;
         }
+    }
+
+    // Only the most recent, verified write can acknowledge a lost reply.
+    protected function replay(array $args, string $storage, string $id, string $current): ?array
+    {
+        if (($args['dry_run'] ?? false) || ($args['confirm_guarded_write'] ?? false) !== true) {
+            return null;
+        }
+
+        $store = (new LayoutSnapshots($this->db, $this->yooHelper))->store();
+        if (!$store->isAvailable()) {
+            return null;
+        }
+        $last = $store->listFor($storage, $id, 1)[0] ?? null;
+        if (!$last || $last['outcome'] !== 'written' || $last['tool'] !== $this->getName()
+            || $last['etag_before'] !== $args['if_match'] || $last['etag_after'] !== $current) {
+            return null;
+        }
+        $row = $store->get((int) $last['id']);
+        if (($row['payload']['request_hash'] ?? null) !== PreviewToken::for($this->getName(), $args)) {
+            return null;
+        }
+
+        return [
+            'already_applied' => true, 'would_change' => false, 'dry_run' => false,
+            'old_etag' => $last['etag_before'], 'new_etag' => $current,
+            'snapshot_id' => (int) $last['id'],
+        ];
     }
 
     public function getPermissions(): array
@@ -319,7 +349,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $currentEtag = $this->yooHelper->buildTemplateEtag($template);
 
         if (!hash_equals($currentEtag, $ifMatch)) {
-            return [
+            return $this->replay($arguments, 'template', $key, $currentEtag) ?? [
                 'error' => 'Template etag mismatch. Re-read the template and retry with the fresh etag.',
                 'code' => 'stale_etag',
                 'expected_etag' => $currentEtag,
@@ -379,7 +409,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
 
             $freshTemplates[$key] = $template;
             $responseTemplates = $freshTemplates;
-            $written = $this->writeWithSnapshot('template', $key, $mutation['layout'], fn (): array => [
+            $written = $this->writeWithSnapshot('template', $key, $arguments, $mutation['layout'], fn (): array => [
                 'cache' => $this->yooHelper->writeTemplates($freshTemplates),
             ]);
 
@@ -431,7 +461,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $currentEtag = $this->yooHelper->buildArticleLayoutEtag($article);
 
         if (!hash_equals($currentEtag, $ifMatch)) {
-            return [
+            return $this->replay($arguments, 'article', (string) $articleId, $currentEtag) ?? [
                 'error' => 'Article layout etag mismatch. Re-read the article layout and retry with the fresh etag.',
                 'code' => 'stale_etag',
                 'expected_etag' => $currentEtag,
@@ -469,7 +499,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $snapshotId = null;
 
         if (!$dryRun) {
-            $written = $this->writeWithSnapshot('article', (string) $articleId, $mutation['layout'], fn (): array => [
+            $written = $this->writeWithSnapshot('article', (string) $articleId, $arguments, $mutation['layout'], fn (): array => [
                 'cache' => $this->yooHelper->writeArticleLayout($article),
                 // An article keeps plain HTML in introtext; the write says whether it still matches.
                 'fallback_content' => $this->yooHelper->regenerateArticleIntrotext($article),
@@ -537,7 +567,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $currentEtag = $this->yooHelper->buildModuleLayoutEtag($module);
 
         if (!hash_equals($currentEtag, $ifMatch)) {
-            return [
+            return $this->replay($arguments, 'module', (string) $moduleId, $currentEtag) ?? [
                 'error' => 'Module layout etag mismatch. Re-read the module layout and retry with the fresh etag.',
                 'code' => 'stale_etag',
                 'expected_etag' => $currentEtag,
@@ -571,7 +601,7 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
         $snapshotId = null;
 
         if (!$dryRun) {
-            $written = $this->writeWithSnapshot('module', (string) $moduleId, $mutation['layout'], fn (): array => [
+            $written = $this->writeWithSnapshot('module', (string) $moduleId, $arguments, $mutation['layout'], fn (): array => [
                 'cache' => $this->yooHelper->writeModuleLayout($module),
             ]);
 
@@ -619,13 +649,19 @@ abstract class AbstractTemplateElementWriteTool extends AbstractTool
      * @param callable(): array<string, mixed> $write
      * @return array<string, mixed> what $write returned plus new_etag (what was saved) and snapshot_id, or an error
      */
-    private function writeWithSnapshot(string $storage, string $targetId, array $layout, callable $write): array
+    private function writeWithSnapshot(string $storage, string $targetId, array $arguments, array $layout, callable $write): array
     {
         $snapshots = new LayoutSnapshots($this->db, $this->yooHelper);
-        $begun = $snapshots->begin($storage, $targetId, $this->getName());
+        $begun = $snapshots->begin($storage, $targetId, $this->getName(), [
+            'request_hash' => PreviewToken::for($this->getName(), $arguments),
+        ]);
 
         if (isset($begun['error'])) {
             return $begun;
+        }
+        if ($begun['etag_before'] !== trim((string) $arguments['if_match'])) {
+            $snapshots->abandon($begun);
+            return ['error' => 'Layout changed during snapshot. Re-read before retrying.', 'code' => 'stale_etag'];
         }
 
         try {

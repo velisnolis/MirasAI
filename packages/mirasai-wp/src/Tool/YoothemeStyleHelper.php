@@ -30,6 +30,30 @@ class YoothemeStyleHelper
      */
     private const STYLE_KEYS = ['style', 'less', 'custom_less'];
 
+    private function snapshotBase(): string
+    {
+        $root = defined('ABSPATH') ? rtrim((string) ABSPATH, '/') : $this->themeDir();
+        return dirname($root) . '/mirasai-backups/style';
+    }
+
+    /** Read-only estimate. Only the write can prove that mkdir and file creation succeed. */
+    public function snapshotReadiness(): array
+    {
+        $base = $this->snapshotBase();
+        $dir = $base;
+        while (!file_exists($dir) && !is_link($dir) && dirname($dir) !== $dir) {
+            $dir = dirname($dir);
+        }
+        if (!is_dir($dir) || !is_writable($dir) || !is_executable($dir)) {
+            return [
+                'ready' => false, 'code' => 'snapshot_directory_unavailable',
+                'action_required' => 'Prepare mirasai-backups/style outside the site root for the PHP account (0700), then retry template/style-read.',
+            ];
+        }
+
+        return ['ready' => true, 'exists' => $base === $dir];
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -1248,8 +1272,7 @@ class YoothemeStyleHelper
      */
     private function createStyleSnapshot(array $mods, array $files, string $modsOption): array
     {
-        $root = defined('ABSPATH') ? rtrim((string) ABSPATH, '/') : $this->themeDir();
-        $base = dirname($root) . '/mirasai-backups/style';
+        $base = $this->snapshotBase();
         $snapshotId = sprintf('wordpress-style-%s-%s', gmdate('Ymd-His'), bin2hex(random_bytes(4)));
         $dir = $base . '/' . $snapshotId;
 

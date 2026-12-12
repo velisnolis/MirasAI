@@ -222,14 +222,16 @@
 - **Depends on:** TODO-016 publicat. Abans, aclarir als webs de proves qui habilita l'SVG, per què Joomla rebutja el PDF i per què els cossos JSON són lents.
 - **Added:** 2026-11-13
 
-### TODO-019: Editar elements de menú (ajornat)
+### TODO-019: Editar elements de menú (Joomla implementat, WordPress ajornat)
+- Joomla permet crear enllaços URL despublicats, canviar títol o URL, ordenar germans i comprovar associacions. Queda pendent el cas de WordPress.
 - **What:** Crear, editar i reordenar elements de menú per MCP.
 - **Why:** Un cas real (2026-11-13): dos elements convertits en enllaços propis amb àncora i un canvi d'ordre, fets per WP-CLI.
 - **Cons:** Dos models diferents. A Joomla, l'API del nucli torna 500 i deixa l'element bloquejat si no s'envien tots els camps.
 - **Depends on:** Un segon cas real.
 - **Added:** 2026-11-13
 
-### TODO-020: Token/perfil només-lectura per a monitors i panell d'Ardia (P2)
+### TODO-020: Token/perfil només-lectura per a monitors i panell d'Ardia (implementat als dos hosts)
+- Disponibles els perfils opcionals `monitor` i `builder`. Queden pendents el desplegament i la integració del panell.
 - **What:** Afegir als hosts de Joomla i WordPress un token acotat de només lectura (limitat a eines `read` de diagnosi com `system/info`, `system/diagnose`, `elevation/status`, `sandbox/status` i `template/audit`), sense atorgar privilegis d'escriptura (`core.admin` / `manage_options`).
 - **Why:** Permetre un panell lateral d'Ardia (Proposta 4) o un monitor lleuger d'estat del CMS sense duplicar credencials d'administrador fora d'1Password. Els plugins v2 d'Ardia corren sota `sandbox-exec` sense lectura de `/Users` ni `localhost`, de manera que no poden reaprofitar `~/.config/mirasai-mcp/sites.json` ni 1Password via `sidecar`.
 - **Pros:** Redueix el risc si el token es desa al Keychain de macOS (mateix perfil acotat que el token de Cloudflare a `cache-inspector`).

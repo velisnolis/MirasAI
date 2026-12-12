@@ -47,6 +47,7 @@ require_once $pluginSrc . '/Tool/TemplateElementSourceDeleteTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementAddTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementUpdatePropsTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementMoveTool.php';
+require_once $pluginSrc . '/Tool/TemplateElementTransferTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementCloneTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementDeleteTool.php';
 require_once $pluginSrc . '/Tool/TemplateElementReplaceChildrenTool.php';

@@ -248,7 +248,8 @@ namespace {
         'ToolInterface', 'AbstractTool', 'ToolArgumentValidator', 'YoothemeWpHelper', 'YoothemeElementNavigator',
         'YoothemePropsValidator', 'YoothemeElementSchemaSource', 'YoothemeElementPlacement', 'YoothemeRowLayout', 'SourceListPaths', 'TemplateElementSourceSupportTrait',
         'YoothemeLayoutProcessor', 'TemplateReadTool', 'TemplateElementListTool', 'TemplateSummaryTool', 'LayoutSnapshotMath', 'LayoutSnapshotStore', 'LayoutSnapshots', 'LayoutDiff',
-        'AbstractTemplateElementWriteTool', 'TemplateElementUpdatePropsTool', 'TemplateSnapshotListTool', 'TemplateSnapshotRestoreTool',
+        'AbstractTemplateElementWriteTool', 'TemplateElementUpdatePropsTool', 'TemplateElementReadTool',
+        'TemplateElementDeleteTool', 'TemplateElementTransferTool', 'TemplateSnapshotListTool', 'TemplateSnapshotRestoreTool',
     ] as $file) {
         require_once "{$wp}/{$file}.php";
     }
@@ -442,6 +443,9 @@ namespace {
     check('a dry run saves no snapshot', [$db->rows, isset($preview['snapshot_id'])], [[], false]);
 
     $write = updateText(['key' => 'tpl1'], $read['etag'], 'New');
+    $again = updateText(['key' => 'tpl1'], $read['etag'], 'New');
+    check('only the exact previous write is acknowledged', [$again['already_applied'] ?? false, $again['snapshot_id'] ?? null, count($db->rows)], [true, 1, 1]);
+    check('different arguments conflict', updateText(['key' => 'tpl1'], $read['etag'], 'Changed')['code'] ?? null, 'stale_etag');
     check('an element write answers its snapshot_id', $write['snapshot_id'] ?? null, 1);
     check('the snapshot holds the layout from before', json_decode($db->rows[1]['payload'], true)['fields']['layout']['value'] ?? null, page($tricky));
     check('the snapshot is written, with the etags around the write', [$db->rows[1]['outcome'], $db->rows[1]['etag_before'], $db->rows[1]['etag_after']], ['written', $read['etag'], $write['new_etag']]);
@@ -833,6 +837,61 @@ namespace {
     updateText(['post_id' => 7], $read['etag'], 'Never saved');
     $GLOBALS['test_meta_throw'] = false;
     check('a write that throws still purges to 20', count((new LayoutSnapshotStore())->listFor('post', '7', 100)), LayoutSnapshotMath::MAX_PER_TARGET);
+
+    echo "\n=== cross-layout transfer ===\n";
+    $db = freshTable();
+    $source = page('Source');
+    $source['children'][0]['props']['id'] = 'moved-id';
+    $source['children'][0]['source'] = ['query' => ['name' => 'article']];
+    $GLOBALS['test_options']['yootheme'] = json_encode(['templates' => [
+        'from' => ['name' => 'From', 'layout' => $source],
+        'to' => ['name' => 'To', 'layout' => page('Destination')],
+    ]]);
+    $transfer = new \Mirasai\WordPress\Tool\TemplateElementTransferTool();
+    $args = [
+        'key' => 'from', 'path' => 'root>section[0]', 'destination' => ['key' => 'to'],
+        'parent_path' => 'root', 'operation' => 'move',
+        'if_match' => $helper->resolveTarget(['key' => 'from'])['etag'],
+        'destination_if_match' => $helper->resolveTarget(['key' => 'to'])['etag'],
+    ];
+    $dry = $transfer->handle($args + ['dry_run' => true]);
+    check('transfer preview writes nothing', [$dry['dry_run'] ?? false, count($db->rows)], [true, 0]);
+    $apply = $args + ['confirm_guarded_write' => true];
+    foreach (['if_match', 'destination_if_match'] as $field) {
+        $stale = $transfer->handle([$field => 'wrong'] + $apply);
+        check('stale ' . $field . ' blocks both writes', [$stale['code'] ?? null, count($db->rows)], ['stale_etag', 0]);
+    }
+    $copy = $transfer->handle(['operation' => 'copy'] + $apply);
+    check('copy writes one target', [isset($copy['error']), count($db->rows)], [false, 1]);
+    check('copy preserves the source', $helper->resolveTarget(['key' => 'from'])['layout'], $source);
+    $apply['destination_if_match'] = $helper->resolveTarget(['key' => 'to'])['etag'];
+    check('duplicate HTML id refused', $transfer->handle($apply)['code'] ?? null, 'id_collision');
+    $copyRow = snapshotsFor(['key' => 'to'])[0];
+    restore($copyRow['snapshot_id'], $copyRow['restore_etag'], false);
+    $apply['destination_if_match'] = $helper->resolveTarget(['key' => 'to'])['etag'];
+    $move = $transfer->handle($apply);
+    check('move takes two snapshots', [isset($move['destination']['snapshot_id']), isset($move['removal']['snapshot_id'])], [true, true]);
+    check('move preserved the exact section', $helper->resolveTarget(['key' => 'to'])['layout']['children'][1] ?? null, $source['children'][0]);
+    check('source empty after verification', $helper->resolveTarget(['key' => 'from'])['layout']['children'] ?? null, []);
+
+    $count = count($db->rows);
+    $retry = $transfer->handle($apply);
+    check('both halves of a move are recognized', [$retry['already_applied'] ?? false, count($db->rows)], [true, $count]);
+
+    $GLOBALS['test_meta'][31] = ['yootheme_page' => json_encode(page('Move from post'))];
+    $postMove = [
+        'post_id' => 31, 'path' => 'root>section[0]', 'destination' => ['key' => 'to'],
+        'parent_path' => 'root', 'operation' => 'move', 'confirm_guarded_write' => true,
+        'if_match' => $helper->resolveTarget(['post_id' => 31])['etag'],
+        'destination_if_match' => $helper->resolveTarget(['key' => 'to'])['etag'],
+    ];
+    $GLOBALS['test_meta_throw'] = true;
+    $partial = $transfer->handle($postMove);
+    $GLOBALS['test_meta_throw'] = false;
+    check('second store failure reports partial move', [$partial['code'] ?? null, isset($partial['destination']['snapshot_id'])], ['partial_move', true]);
+    $count = count($db->rows);
+    $retry = $transfer->handle($postMove);
+    check('partial move replay cannot duplicate or delete', [$retry['code'] ?? null, count($db->rows)], ['partial_move', $count]);
 
     echo "\n=== table repair ===\n";
 

@@ -54,6 +54,7 @@ class ToolRegistry
         $registry->register(new TemplateElementAddTool());
         $registry->register(new TemplateElementUpdatePropsTool());
         $registry->register(new TemplateElementMoveTool());
+        $registry->register(new TemplateElementTransferTool());
         $registry->register(new TemplateElementCloneTool());
         $registry->register(new TemplateElementDeleteTool());
         $registry->register(new TemplateElementReplaceChildrenTool());

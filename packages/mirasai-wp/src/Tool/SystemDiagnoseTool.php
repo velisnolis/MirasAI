@@ -91,6 +91,7 @@ class SystemDiagnoseTool extends AbstractTool
                     'taxonomy_list_tool' => 'acf/taxonomy/list',
                 ]),
                 'yootheme' => array_merge($yootheme->status(), [
+                    'style_snapshot' => class_exists(YoothemeStyleHelper::class) && $yootheme->status()['installed'] ? (new YoothemeStyleHelper())->snapshotReadiness() : null,
                     'layout_count' => count($yoothemeLayouts),
                     'layout_counts' => $this->layoutCounts($yoothemeLayouts),
                     'post_state_count' => count($yoothemePostStates),

@@ -28,7 +28,7 @@ class McpHandler
      * @param  array<string, mixed> $request
      * @return array<string, mixed>
      */
-    public function handleRequest(array $request): array
+    public function handleRequest(array $request, ?string $profile = null): array
     {
         $method = $request['method'] ?? '';
         $params = $request['params'] ?? [];
@@ -37,11 +37,15 @@ class McpHandler
         $result = match ($method) {
             'initialize' => $this->handleInitialize($params),
             'notifications/initialized' => null,
-            'tools/list' => $this->handleToolsList($params),
-            'tools/call' => $this->handleToolsCall($params),
+            'tools/list' => $this->handleToolsList($params, $profile),
+            'tools/call' => $this->handleToolsCall($params, $profile),
             'ping' => ['status' => 'ok'],
             default => $this->errorResponse(-32601, "Method not found: {$method}"),
         };
+
+        if ($profile !== null && $method === 'initialize') {
+            $result['instructions'] = 'Restricted ' . $profile . ' profile. Use tools/list for the allowed tools.';
+        }
 
         if ($result === null) {
             return [];
@@ -159,27 +163,33 @@ class McpHandler
     /**
      * @return array<string, mixed>
      */
-    private function handleToolsList(array $params = []): array
+    private function handleToolsList(array $params, ?string $profile): array
     {
         $surface = isset($params['surface']) && is_string($params['surface'])
             ? $params['surface']
             : null;
 
-        return [
-            'tools' => $this->registry->toMcpToolsList($surface),
-        ];
+        $tools = $this->registry->toMcpToolsList($surface);
+        if ($profile !== null) {
+            $tools = array_values(array_filter($tools, static fn (array $tool): bool => ToolAccess::permits($profile, $tool['name'])));
+        }
+        return ['tools' => $tools];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function handleToolsCall(array $params): array
+    private function handleToolsCall(array $params, ?string $profile): array
     {
         $toolName = $params['name'] ?? '';
         $arguments = $params['arguments'] ?? [];
 
         if (!is_array($arguments)) {
             return $this->errorResponse(-32602, 'Tool arguments must be an object.');
+        }
+
+        if (!is_string($toolName) || ($profile !== null && !ToolAccess::permits($profile, $toolName))) {
+            return $this->errorResponse(-32602, 'Tool unavailable for this credential.');
         }
 
         $tool = $this->registry->get($toolName);
@@ -224,6 +234,14 @@ class McpHandler
         }
 
         $isGuarded = $permissions['risk_level'] === AbstractTool::RISK_GUARDED_WRITE;
+
+        if ($isGuarded && ($arguments['dry_run'] ?? null) !== true && !is_string($previewToken)
+            && in_array($toolName, ['template/element-transfer', 'menu/item-save'], true)) {
+            return $this->wrapToolResult([
+                'error' => 'Run dry_run=true and return the preview_token with the same arguments on confirmation.',
+                'code' => 'preview_required',
+            ], true);
+        }
 
         if ($isGuarded && ($arguments['dry_run'] ?? null) !== true && is_string($previewToken)
             && !hash_equals(PreviewToken::for((string) $toolName, $arguments), $previewToken)
@@ -295,6 +313,10 @@ class McpHandler
      */
     private static function recordWrite(string $toolName, string $riskLevel, array $arguments, array $result): void
     {
+        if (!empty($result['already_applied'])) {
+            return;
+        }
+
         $record = McpActionRecord::build($toolName, $riskLevel, $arguments, $result, McpActionLog::requestHeaders());
 
         if ($record !== null) {

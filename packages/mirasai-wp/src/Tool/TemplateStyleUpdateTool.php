@@ -220,7 +220,13 @@ class TemplateStyleUpdateTool extends AbstractTool
         ];
 
         if ($dryRun) {
+            $check = $helper->snapshotReadiness();
+            if (!$check['ready']) {
+                return ['error' => $check['action_required'], 'dry_run' => true, 'snapshot_created' => false] + $check;
+            }
+
             return $response + [
+                'snapshot_readiness' => $check,
                 'action' => 'preview',
                 'snapshot_created' => false,
                 'note' => 'Nothing was written. Retry with confirm_guarded_write=true and the same if_match if this preview is still current.',

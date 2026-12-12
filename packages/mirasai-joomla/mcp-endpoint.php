@@ -49,6 +49,8 @@ require_once JPATH_LIBRARIES . '/mirasai/src/Tool/YooThemeHelper.php';
 // Registry
 require_once JPATH_LIBRARIES . '/mirasai/src/Tool/ToolRegistry.php';
 // Core tools
+require_once JPATH_LIBRARIES . '/mirasai/src/Tool/MenuItemListTool.php';
+require_once JPATH_LIBRARIES . '/mirasai/src/Tool/MenuItemSaveTool.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Tool/SystemInfoTool.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Tool/AgentPlaybook.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Tool/SystemDiagnoseTool.php';
@@ -77,6 +79,8 @@ require_once JPATH_LIBRARIES . '/mirasai/src/Tool/DbQueryTool.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Tool/DbSchemaTool.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Tool/ElevationStatusTool.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/JoomlaApiTokenAuthenticator.php';
+require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/PreviewToken.php';
+require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/ToolAccess.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/McpHandler.php';
 
 // Plugin autoloading: each provider.php bootstraps its own classes
@@ -99,7 +103,8 @@ if (!$token) {
     sendJson(['jsonrpc' => '2.0', 'error' => ['code' => -32000, 'message' => 'Missing X-Joomla-Token header'], 'id' => null], 401);
 }
 
-if (!JoomlaApiTokenAuthenticator::authenticate($token)) {
+$profile = \Mirasai\Library\Mcp\ToolAccess::profile($token);
+if ($profile === null && !JoomlaApiTokenAuthenticator::authenticate($token)) {
     sendJson(['jsonrpc' => '2.0', 'error' => ['code' => -32000, 'message' => 'Invalid API token'], 'id' => null], 401);
 }
 
@@ -152,7 +157,7 @@ if ($method === 'POST') {
         ], 400);
     }
 
-    $response = $handler->handleRequest($request);
+    $response = $handler->handleRequest($request, $profile);
 
     if (empty($response)) {
         http_response_code(204);
