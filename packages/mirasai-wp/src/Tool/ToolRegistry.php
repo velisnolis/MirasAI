@@ -18,6 +18,10 @@ class ToolRegistry
         $registry->register(new ContentReadTool());
         $registry->register(new ContentTranslateTool());
         $registry->register(new ContentTranslateBatchTool());
+        $registry->register(new MenuItemListTool());
+        $registry->register(new MenuItemSaveTool());
+        $registry->register(new FieldsListTool());
+        $registry->register(new FieldsUpdateTool());
         $registry->register(new ContentUpdateTool());
         $registry->register(new ContentCheckLinksTool());
         $registry->register(new ContentAuditMultilingualTool());

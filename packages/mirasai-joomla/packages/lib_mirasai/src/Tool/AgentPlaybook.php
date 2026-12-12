@@ -156,8 +156,10 @@ class AgentPlaybook
                 'do' => 'Read or translate articles/categories; publish or unpublish an article.',
                 'best' => 'content/list, content/read, then content/translate with dry_run=true. Apply the identical request with dry_run=false, preview etag as if_match and confirm_guarded_write=true. New articles default to state=0; updates preserve alias/state. Select target_id for an unassociated target and create_menu or menu_id for menu changes. Inspect status=partial and keep returned IDs before any retry. MirasAI does not auto-translate. For Builder articles, use yootheme_translatable_nodes[].replacement_key.',
                 'article_state' => 'content/update publishes (state 1) or unpublishes (state 0) an existing article, and nothing else. if_match is the etag of content/read. It refuses an article that is open for editing and a site with workflows enabled, and lists the menu items that point to the article without changing them. Smart Search is not told: its index keeps the old state until it is rebuilt.',
-                'menu' => 'menu/item-list returns the tree etag. Use menu/item-save for unpublished URLs, titles, URL targets, sibling order or complete language groups. Return preview_token with if_match and confirm_guarded_write. An empty peer list detaches only the selected item.',
-                'not_covered' => 'Trash, archive, article alias, category and media uploads require the Joomla administrator or its Web Services API.',
+                'menu' => 'menu/item-list returns the tree etag. Use menu/item-save for draft article or URL links, publication, titles, URL targets, sibling order or complete language groups. Return preview_token with if_match and confirm_guarded_write. An empty peer list detaches only the selected item.',
+                'fields' => 'Use fields/list with article_id to discover keys. Only writable fields accept fields/update with the ETag and preview_token.',
+                'media' => 'On the local router use mirasai/media-upload with site_id, dedicated media_root and native Joomla API token. Confirm the exact manifest.',
+                'not_covered' => 'Trash, archive, article alias and category require the Joomla administrator or its Web Services API.',
                 'ssh' => 'Unnecessary unless debugging language associations outside MCP.',
             ],
             [

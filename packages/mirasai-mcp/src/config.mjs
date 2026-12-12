@@ -92,7 +92,7 @@ export function serializeSite(site) {
     url: site.url,
   };
 
-  for (const key of ['protocol', 'token_ref', 'token_env', 'token_plain_dev', 'basic_ref', 'basic_env', 'basic_plain_dev', 'secret_ttl_seconds', 'style_worker_sha256']) {
+  for (const key of ['protocol', 'token_ref', 'token_env', 'token_plain_dev', 'basic_ref', 'basic_env', 'basic_plain_dev', 'secret_ttl_seconds', 'style_worker_sha256', 'media_root']) {
     if (site[key] !== undefined) {
       serialized[key] = site[key];
     }
@@ -170,6 +170,10 @@ export function validateRegistry(registry) {
       }
     }
 
+    if (site.media_root !== undefined && (typeof site.media_root !== 'string' || !path.isAbsolute(site.media_root)
+        || site.media_root === path.parse(site.media_root).root)) {
+      errors.push(prefix + '.media_root must be an absolute, dedicated directory');
+    }
     if (site.style_worker_sha256 !== undefined) {
       if (typeof site.style_worker_sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(site.style_worker_sha256)) {
         errors.push(`${prefix}.style_worker_sha256 must be a 64-character hexadecimal SHA-256 when present`);
@@ -207,6 +211,7 @@ export function normalizeRegistry(registry, configPath = null) {
       basic_env: site.basic_env,
       basic_plain_dev: site.basic_plain_dev,
       secret_ttl_seconds: site.secret_ttl_seconds,
+      media_root: site.media_root,
       style_worker_sha256: typeof site.style_worker_sha256 === 'string'
         ? site.style_worker_sha256.toLowerCase()
         : undefined,

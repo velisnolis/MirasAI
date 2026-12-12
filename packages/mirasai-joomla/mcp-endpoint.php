@@ -104,7 +104,8 @@ if (!$token) {
 }
 
 $profile = \Mirasai\Library\Mcp\ToolAccess::profile($token);
-if ($profile === null && !JoomlaApiTokenAuthenticator::authenticate($token)) {
+$user = $profile === null ? JoomlaApiTokenAuthenticator::authenticate($token) : null;
+if ($profile === null && !$user) {
     sendJson(['jsonrpc' => '2.0', 'error' => ['code' => -32000, 'message' => 'Invalid API token'], 'id' => null], 401);
 }
 
@@ -157,6 +158,9 @@ if ($method === 'POST') {
         ], 400);
     }
 
+    if ($user && in_array($request['params']['name'] ?? '', ['fields/list', 'fields/update'], true)) {
+        $app->loadIdentity($user);
+    }
     $response = $handler->handleRequest($request, $profile);
 
     if (empty($response)) {

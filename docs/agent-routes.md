@@ -51,13 +51,13 @@ Capabilities are not “MirasAI is installed ⇒ everything works”. They depen
 
 Each changed Builder layout returns `new_etag`, which is the `if_match` of the next write to that layout: there is no need to read the layout again in between. A path counts the position among all the children of the parent, not among those of the same type (`text[2]` is the third child); from 0.14.0 a path that does not resolve comes back with `available_children` and, when it can be told, `did_you_mean`. A write to a page or article reports `fallback_content`: `stale` means the plain HTML that search reads still holds the old text.
 
-`content/update` changes nothing but the status, parent and slug of a page, or the state of an article: no title, no content, no trash, no new pages. Its preview gives the permalink before and after; it does not look for links to the old URL. Use the CMS for media uploads and WordPress menus. For Joomla menus see [guarded operations](#guarded-operations). On Joomla, assigning a menu to a YOOtheme position has no tool yet.
+`content/update` changes nothing but the status, parent and slug of a page, or the state of an article: no title, no content, no trash, no new pages. Its preview gives the permalink before and after; it does not look for links to the old URL. For media, custom fields and menus see [guarded operations](#guarded-operations). On Joomla, assigning a menu to a YOOtheme position has no tool yet.
 
 Builder JSON and Style `theme.css` are different systems. Changing an element does not compile LESS. Changing `@less` / `custom_less` does not update the Builder.
 
 ## Guarded operations
 
-Available since 0.20.0. Check `tools/list` with the intended credential and use `--refresh` with mcp2cli after updating the host. For both tools below, send `dry_run=true`, review the result and send the same arguments with `dry_run=false`, `confirm_guarded_write=true` and the returned `preview_token`.
+Builder transfers and basic Joomla menus shipped in 0.20.0. WordPress menus, Joomla article links and publication, fields and media below are available from 0.21.0. Check `tools/list` with the intended credential and use `--refresh` with mcp2cli after updating the host. For host writes described below, send `dry_run=true`, review the result and send the same arguments with `dry_run=false`, `confirm_guarded_write=true` and the returned `preview_token`.
 
 ### Builder transfers
 
@@ -75,12 +75,41 @@ Use `prepend` to insert first. Check IDs and dynamic sources in the new context.
 
 If a confirmed Builder element write loses its reply, resend the identical confirmation. `already_applied` means the saved request fingerprint and the previous and current ETags match. A completed move requires proof on both sides. On `stale_etag`, read again and preview the revised change.
 
+### Media upload on the local router
+
+The operator sets `media_root` in the site entry in the local registry. Use a dedicated, absolute, canonical directory for each site. `add-site` preserves this setting on label and credential updates. Remove `media_root` before changing the site URL or platform, then review the directory before enabling uploads again. Put only files intended for publication there. The router refuses symlinks, hard links and paths outside this directory. Use simple ASCII filenames and relative subdirectories. Keep the directory private and still during each batch.
+
+Use HTTPS with the WordPress Application Password or a Joomla Web Services token authorized for media. A MirasAI-only token cannot upload. The router derives the native endpoint from the configured `/wp-json/`, `/api/` or `/api/index.php/` site URL. Redirects are refused.
+
+Preview `mirasai/media-upload` with these arguments on WordPress.
+
+```json
+{"site_id":"demo","files":[{"path":"team/photo.jpg","title":"Team","alt":"Team in the studio"}],"optimize":true,"dry_run":true}
+```
+
+Omit title and alt for Joomla. Check the returned destination, file hashes, sizes and duplicates. Repeat with the same files, site and settings, `dry_run=false`, `confirm_guarded_write=true` and the complete returned `manifest`. A changed file requires a new preview.
+
+- Up to 50 JPEG, PNG, GIF, WebP or PDF files. No SVG. The router checks signatures and extensions. Treat files as trusted input. Each file and request body must fit 10,000,000 bytes. Input and request totals must each fit 50,000,000 bytes. Joomla includes JSON and base64 in this budget. Hosts may impose smaller limits.
+- Optional optimization requires ImageMagick 7 (`magick`) on the router. It re-encodes JPEG, PNG and WebP, applies orientation, strips metadata and fits within 1920 × 1920. Use the default `false` for animated images or to preserve metadata. Review the output size. GIF and PDF pass through unchanged.
+- Names use the uploaded SHA-256. A repeated hash reuses the first receipt and metadata. Lookups use the WordPress slug or Joomla local-images path. This covers previous uploads through this workflow with unchanged names. It does not scan arbitrary existing files. Avoid concurrent uploads of the same content.
+- Inspect `uploaded`, `duplicate`, `failed`, `unknown` and `pending` results. A failed or uncertain write stops the batch. Check the library and preview again before retrying. Successful uploads remain. Joomla paths assume the standard local-images adapter.
+
+### Custom field values
+
+Use `fields/list` with a Joomla `article_id` or WordPress `post_id` (ACF required). Pass a returned string `field`, the target, a string `value` and the list ETag as `if_match` to `fields/update`. Only entries with `writable=true` can change. One field per call. Check the refreshed value and ETag. Field definitions and nested data are outside this operation.
+
+Supported types include plain text, textarea, HTTP(S) URL, radio and single select. Joomla also handles integer fields and requires nonempty values. ACF supports email and numbers. Use the returned choice keys. ACF conditional, repeated and protected fields are read-only.
+
+### WordPress classic menus
+
+Call `menu/item-list` without arguments to discover menus and with `menu_id` to read items including drafts. Send the menu ID and ETag as `if_match` to `menu/item-save`. Use `create` with title, link and optional parent_id for a draft custom link. Use `update` with id and title, link (custom only) or status (draft or publish). Explicit `convert` with id, title and link detaches a page reference. Use `order` with id and after_id for siblings. Review any affected children. Multiple writes may be needed. On failure, reread before retrying. Block navigation is outside this tool.
+
 ### Joomla menus
 
 Use an administrator credential. `menu/item-list` accepts optional `id` or `menutype` filters. Pass its site menu tree ETag as `if_match` to `menu/item-save`. Choose one operation.
 
-- `create` adds an unpublished URL item. Supply `menutype`, `title`, `alias` (lowercase ASCII letters, digits and hyphens) and `link` (HTTP(S), root-relative path or fragment). Optional fields are `language` and `parent_id`.
-- `update` takes `id` and a title or a link. Only URL items accept link changes.
+- `create` adds an unpublished URL item. Supply `menutype`, `title`, `alias` (lowercase ASCII letters, digits and hyphens) and `link` (HTTP(S), root-relative path or fragment). For an article link, replace `link` with `article_id`. Optional fields are `language` and `parent_id`.
+- `update` takes `id` and a title, link or `published` (0 or 1). Home publication and hiding a parent with published children are refused. Only URL items accept link changes.
 - `order` places `id` after its sibling `after_id`.
 - `associate` takes `id` and the complete list of peer IDs in `associations`, one item per language. Enable Language Filter and item associations first. An empty array detaches this item and preserves the remaining group.
 

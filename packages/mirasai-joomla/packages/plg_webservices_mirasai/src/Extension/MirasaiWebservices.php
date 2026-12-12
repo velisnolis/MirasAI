@@ -72,7 +72,7 @@ final class MirasaiWebservices extends CMSPlugin implements SubscriberInterface
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
         if ($method === 'POST') {
-            $this->handleJsonRpc($profile);
+            $this->handleJsonRpc($profile, $user);
         } elseif ($method === 'GET') {
             $this->handleSse();
         } else {
@@ -80,7 +80,7 @@ final class MirasaiWebservices extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    private function handleJsonRpc(?string $profile): void
+    private function handleJsonRpc(?string $profile, ?\Joomla\CMS\User\User $user): void
     {
         $input = file_get_contents('php://input');
         $request = json_decode($input ?: '', true);
@@ -95,6 +95,9 @@ final class MirasaiWebservices extends CMSPlugin implements SubscriberInterface
             return;
         }
 
+        if ($user && in_array($request['params']['name'] ?? '', ['fields/list', 'fields/update'], true)) {
+            $this->getApplication()->loadIdentity($user);
+        }
         $handler = $this->buildHandler();
         $response = $handler->handleRequest($request, $profile);
 
