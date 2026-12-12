@@ -77,7 +77,7 @@ If a confirmed Builder element write loses its reply, resend the identical confi
 
 ### Media upload on the local router
 
-The operator sets `media_root` in the site entry in the local registry. Use a dedicated, absolute, canonical directory for each site. Put only files intended for publication there. The router refuses symlinks, hard links and paths outside this directory. Use simple ASCII filenames and relative subdirectories. Keep the directory private and still during each batch.
+The operator sets `media_root` in the site entry in the local registry. Use a dedicated, absolute, canonical directory for each site. `add-site` preserves this setting on label and credential updates. Remove `media_root` before changing the site URL or platform, then review the directory before enabling uploads again. Put only files intended for publication there. The router refuses symlinks, hard links and paths outside this directory. Use simple ASCII filenames and relative subdirectories. Keep the directory private and still during each batch.
 
 Use HTTPS with the WordPress Application Password or a Joomla Web Services token authorized for media. A MirasAI-only token cannot upload. The router derives the native endpoint from the configured `/wp-json/`, `/api/` or `/api/index.php/` site URL. Redirects are refused.
 

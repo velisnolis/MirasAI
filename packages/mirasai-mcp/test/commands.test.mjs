@@ -202,3 +202,21 @@ test('pin-worker previews without writing, detects matching pinned sites, refuse
     assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
   });
 });
+
+test('add-site preserves the upload directory and cannot reassign it to a different destination', async () => {
+  await withTempConfig(async (configPath, dir) => {
+    const url = 'https://demo.test/wp-json/mirasai/v1/mcp';
+    const site = { site_id: 'demo', label: 'Demo', platform: 'wordpress', url, basic_env: 'OLD', media_root: dir };
+    fs.writeFileSync(configPath, JSON.stringify({ schema_version: 1, sites: [site] }), { mode: 0o600 });
+    const update = (target) => runCli([
+      'add-site', '--config', configPath, '--site-id', 'demo', '--label', 'Renamed',
+      '--platform', 'wordpress', '--url', target, '--basic-env', 'NEW',
+    ], makeIo().io);
+    assert.equal(await update(url), 0);
+    const saved = loadRegistry(configPath).sites[0];
+    assert.equal(saved.basic_env, 'NEW');
+    assert.equal(saved.media_root, dir);
+    await assert.rejects(update('https://other.test/wp-json/mirasai/v1/mcp'), /media_root/);
+    assert.deepEqual(loadRegistry(configPath).sites[0], saved);
+  });
+});

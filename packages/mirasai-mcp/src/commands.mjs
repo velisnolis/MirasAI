@@ -289,6 +289,13 @@ function siteFromFlags(flags, existing = null) {
     site.protocol = flags.protocol;
   }
 
+  if (existing?.media_root !== undefined) {
+    if (existing.platform !== site.platform || existing.url !== site.url) {
+      throw new Error('Remove media_root from the registry before changing the site URL or platform. Review the upload directory for the new destination.');
+    }
+    site.media_root = existing.media_root;
+  }
+
   const secretFlags = {
     tokenRef: 'token_ref',
     tokenEnv: 'token_env',
