@@ -4,7 +4,7 @@
  * Plugin Name: MirasAI
  * Plugin URI: https://miras.pro
  * Description: MirasAI host endpoint for WordPress. Exposes a small MCP-compatible HTTP surface for the local MirasAI router.
- * Version: 0.20.0
+ * Version: 0.21.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: Miras
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MIRASAI_WP_VERSION', '0.20.0');
+define('MIRASAI_WP_VERSION', '0.21.0');
 define('MIRASAI_WP_CONTRACT_VERSION', '1');
 define('MIRASAI_WP_PLUGIN_FILE', __FILE__);
 define('MIRASAI_WP_PLUGIN_DIR', __DIR__);
@@ -111,6 +111,10 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleReadTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleSourcesTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleCreateTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/TemplateStyleUpdateTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/MenuItemListTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/MenuItemSaveTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/FieldsListTool.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/FieldsUpdateTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/MenuPositionListTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/MenuPositionAssignTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/AcfStatusTool.php';

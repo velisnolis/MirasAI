@@ -214,7 +214,8 @@
 - **Estat (2026-11-14):** fusionat a `main` (PR #20) i provat als dos webs de proves (55 i 28 comprovacions); surt a la 0.15.0. WordPress: `template/layout-init`, `content/update`, `menu/position-list` i `menu/position-assign`. Joomla: `template/layout-init` i `content/update` (només l'estat). Pendent: l'assignació de menú a Joomla, on abans cal definir l'estil, l'idioma i l'ETag.
 - **Added:** 2026-11-13. **Decidit:** 2026-11-13.
 
-### TODO-018: `mirasai/media-upload` al router (P2, decidit)
+### TODO-018: `mirasai/media-upload` al router (0.21.0)
+- Provat amb les dues API natives. La detecció de duplicats cobreix fitxers amb els noms generats pel router.
 - **What:** Pujar fitxers d'una carpeta local a la mediateca per l'API del nucli, amb títol i alt. Carpeta dedicada per web declarada per l'operador, tipus comprovat pels bytes (jpg, png, webp, gif, pdf; mai SVG) i confirmació lligada a un manifest amb mida i hash de cada fitxer. Les condicions de disseny són a la nota («Paquet B»).
 - **Why:** El 2026-11-13 es van pujar 63 fitxers per SSH. L'agent no té la credencial del web: la té el router.
 - **Cons:** Superfície nova: un agent enganyat podria publicar un fitxer del Mac; la carpeta permesa és el que ho limita. A WordPress cal contrasenya d'aplicació; a Joomla, el límit de `com_media` compta el base64. Títol i alt només a WordPress.
@@ -222,8 +223,8 @@
 - **Depends on:** TODO-016 publicat. Abans, aclarir als webs de proves qui habilita l'SVG, per què Joomla rebutja el PDF i per què els cossos JSON són lents.
 - **Added:** 2026-11-13
 
-### TODO-019: Editar elements de menú (Joomla implementat, WordPress ajornat)
-- Joomla permet crear enllaços URL despublicats, canviar títol o URL, ordenar germans i comprovar associacions. Queda pendent el cas de WordPress.
+### TODO-019: Editar elements de menú (implementat als dos CMS)
+- Joomla permet crear enllaços URL despublicats, canviar títol o URL, ordenar germans i comprovar associacions. També permet crear enllaços a articles i canviar la publicació. WordPress cobreix menús clàssics, inclosa la conversió explícita de pàgina a enllaç propi.
 - **What:** Crear, editar i reordenar elements de menú per MCP.
 - **Why:** Un cas real (2026-11-13): dos elements convertits en enllaços propis amb àncora i un canvi d'ordre, fets per WP-CLI.
 - **Cons:** Dos models diferents. A Joomla, l'API del nucli torna 500 i deixa l'element bloquejat si no s'envien tots els camps.

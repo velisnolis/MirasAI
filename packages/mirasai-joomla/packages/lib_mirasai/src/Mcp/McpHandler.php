@@ -236,7 +236,7 @@ class McpHandler
         $isGuarded = $permissions['risk_level'] === AbstractTool::RISK_GUARDED_WRITE;
 
         if ($isGuarded && ($arguments['dry_run'] ?? null) !== true && !is_string($previewToken)
-            && in_array($toolName, ['template/element-transfer', 'menu/item-save'], true)) {
+            && in_array($toolName, ['template/element-transfer', 'menu/item-save', 'fields/update'], true)) {
             return $this->wrapToolResult([
                 'error' => 'Run dry_run=true and return the preview_token with the same arguments on confirmation.',
                 'code' => 'preview_required',

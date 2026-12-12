@@ -46,7 +46,7 @@ class MenuItemListTool extends AbstractTool
     {
         $suffix = $lock ? ' FOR UPDATE' : '';
         $rows = $this->db->setQuery(
-            'SELECT id, client_id, access, menutype, title, alias, link, type, parent_id, language, published, checked_out, home, lft, rgt'
+            'SELECT id, client_id, access, menutype, title, alias, link, type, component_id, parent_id, language, published, checked_out, home, lft, rgt'
             . ' FROM #__menu WHERE client_id = 0 AND id > 1 ORDER BY lft' . $suffix
         )->loadAssocList('id');
         $keys = $this->db->setQuery(

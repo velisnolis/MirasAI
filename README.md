@@ -2,7 +2,7 @@
 
 MirasAI is a multi-platform MCP toolkit for controlled AI access to CMS sites.
 
-The latest release is [`0.20.0`](https://github.com/velisnolis/MirasAI/releases/tag/v0.20.0). See the [0.20.0 Builder transfers, scoped tokens and Joomla menus](docs/releases/0.20.0.md), the [0.19.0 YOOtheme 5.1 element placement, open Builder guidance and `template/read` since](docs/releases/0.19.0.md), the [0.18.3 Joomla source-language fix](docs/releases/0.18.3.md), the [0.18.2 template translation overwrite fix](docs/releases/0.18.2.md), the [0.18.1 ReReplacer tools under elevation](docs/releases/0.18.1.md), the [0.18.0 layout snapshots and restore](docs/releases/0.18.0.md), the [0.17.0 router onboarding, worker pinning and WordPress model introspection](docs/releases/0.17.0.md), the [0.16.0 explicit write destinations, bounded reads and binding diagnostics](docs/releases/0.16.0.md), the [0.15.0 first layout, page status and menu position](docs/releases/0.15.0.md), the [0.14.0 batched Builder writes, path diagnosis and fallback text](docs/releases/0.14.0.md), the [0.13.0 warnings from real sites and row layouts](docs/releases/0.13.0.md), the [0.12.0 site audit, template switching and validation](docs/releases/0.12.0.md), the [0.11.0 verification, template and activity log tools](docs/releases/0.11.0.md), the [0.10.4 post-update checks](docs/releases/0.10.4.md), the [0.10.2 WordPress updater fixes](docs/releases/0.10.2.md) and the [0.10.1 Style fixes](docs/releases/0.10.1.md). See the [0.10.0 migration notes](docs/releases/0.10.0.md) before updating translation callers. MirasAI includes:
+The latest release is [`0.21.0`](https://github.com/velisnolis/MirasAI/releases/tag/v0.21.0). See the [0.21.0 media uploads, menus and custom fields](docs/releases/0.21.0.md), the [0.20.0 Builder transfers, scoped tokens and Joomla menus](docs/releases/0.20.0.md), the [0.19.0 YOOtheme 5.1 element placement, open Builder guidance and `template/read` since](docs/releases/0.19.0.md), the [0.18.3 Joomla source-language fix](docs/releases/0.18.3.md), the [0.18.2 template translation overwrite fix](docs/releases/0.18.2.md), the [0.18.1 ReReplacer tools under elevation](docs/releases/0.18.1.md), the [0.18.0 layout snapshots and restore](docs/releases/0.18.0.md), the [0.17.0 router onboarding, worker pinning and WordPress model introspection](docs/releases/0.17.0.md), the [0.16.0 explicit write destinations, bounded reads and binding diagnostics](docs/releases/0.16.0.md), the [0.15.0 first layout, page status and menu position](docs/releases/0.15.0.md), the [0.14.0 batched Builder writes, path diagnosis and fallback text](docs/releases/0.14.0.md), the [0.13.0 warnings from real sites and row layouts](docs/releases/0.13.0.md), the [0.12.0 site audit, template switching and validation](docs/releases/0.12.0.md), the [0.11.0 verification, template and activity log tools](docs/releases/0.11.0.md), the [0.10.4 post-update checks](docs/releases/0.10.4.md), the [0.10.2 WordPress updater fixes](docs/releases/0.10.2.md) and the [0.10.1 Style fixes](docs/releases/0.10.1.md). See the [0.10.0 migration notes](docs/releases/0.10.0.md) before updating translation callers. MirasAI includes:
 
 - a production Joomla host package;
 - a WordPress host plugin;
@@ -80,7 +80,7 @@ Hosts can still be used directly over HTTP MCP. The router is the preferred oper
 | Dynamic Sources | Read, preview, set, delete bindings | Read, preview, set, delete bindings | Routes host tools |
 | Runtime schema | YOOtheme element schema | YOOtheme element schema | Host discovery |
 | ReReplacer | Supported via addon | Not applicable | Routes host tools |
-| ACF / WP abilities | Not applicable | Read-only ACF tools and guarded WP abilities bridge | Routes host tools |
+| ACF / WP abilities | Not applicable | ACF discovery, guarded field values and WP abilities bridge | Routes host tools |
 | Dangerous execution | Joomla sandbox/elevation tools | Domain-locked `sandbox/execute-php` behind dangerous-exec toggle | Does not add dangerous tools |
 
 ## MCP Surface
@@ -300,10 +300,10 @@ the state (`0` or `1`) of an existing article. It does not create, delete,
 trash or archive, and it never writes a title or content; posts and other post
 types are refused. The preview gives the permalink before and after, for the
 page and the pages under it (WordPress), or the menu items that point to the
-article (Joomla). It does not look for links to the old URL. Use the CMS for
-media uploads and WordPress menus. On updated hosts, see [Joomla menus and
-Builder transfers](docs/agent-routes.md#guarded-operations) for the new tools.
-Available since 0.20.0. Check `tools/list` on each site.
+article (Joomla). It does not look for links to the old URL. See [guarded operations](docs/agent-routes.md#guarded-operations) for
+Builder transfers, menus, custom field values and router media uploads.
+Check `tools/list` on each site. WordPress menu items, field editing,
+Joomla article links and router media uploads require 0.21.0 or later.
 
 ### YOOtheme
 
@@ -457,7 +457,7 @@ Related docs:
 
 ### WordPress ACF and Abilities
 
-The WordPress host exposes optional read-only ACF tools when ACF/ACF PRO is installed.
+The WordPress host exposes read-only `acf/*` tools when ACF/ACF PRO is installed. `fields/list` discovers assigned fields and `fields/update` changes one supported value.
 
 It also discovers WordPress Abilities API abilities and applies a MirasAI policy before allowing `wp/ability-call`. Read-only abilities are allowed; non-destructive `ai/*` generation abilities can be allowed as `safe_write`; destructive or unknown non-read-only abilities are blocked.
 

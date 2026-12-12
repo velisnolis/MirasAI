@@ -139,6 +139,7 @@ test('router exposes local tools', async () => {
     [
       'mirasai/batch',
       'mirasai/host-diagnose',
+      'mirasai/media-upload',
       'mirasai/sites-list',
       'mirasai/sites-test',
       'mirasai/style-preview',
@@ -147,12 +148,12 @@ test('router exposes local tools', async () => {
     ]
   );
 
-  // Style update is the only router-local write and must expose the guarded
+  // Style and media writes must expose their guarded
   // workflow. A batch can carry writes, so it cannot claim to be read-only;
   // the host still guards each call inside it. Every other local tool stays
   // read-only.
   for (const tool of response.result.tools) {
-    if (tool.name === 'mirasai/batch') {
+    if (['mirasai/batch', 'mirasai/media-upload'].includes(tool.name)) {
       assert.equal(tool.annotations.readOnlyHint, false);
       assert.equal(tool.metadata.risk_level, 'guarded_write');
     } else if (tool.name === 'mirasai/style-update') {

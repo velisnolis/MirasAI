@@ -16,7 +16,7 @@ final class MenuItemSaveTool extends MenuItemListTool
 
     public function getDescription(): string
     {
-        return 'Create an unpublished URL item, update a title or URL, order after a sibling, or associate a complete group of languages. Pass menu/item-list etag as if_match. Preview first. An empty associations array detaches this item only.';
+        return 'Create a draft URL or article link, update publication, title or URL, order after a sibling, or associate a complete group of languages. Pass menu/item-list etag as if_match. Preview first. An empty associations array detaches this item only.';
     }
 
     public function getPermissions(): array
@@ -33,8 +33,10 @@ final class MenuItemSaveTool extends MenuItemListTool
             'menutype' => ['type' => 'string'],
             'language' => ['type' => 'string'],
             'parent_id' => ['type' => 'integer'],
+            'article_id' => ['type' => 'integer', 'description' => 'For create, supply either article_id or link.'],
+            'published' => ['type' => 'integer', 'enum' => [0, 1], 'description' => 'For update only.'],
             'title' => ['type' => 'string'],
-            'alias' => ['type' => 'string', 'description' => 'Required with title, link and menutype for create. Lowercase ASCII letters, digits and hyphens.'],
+            'alias' => ['type' => 'string', 'description' => 'Required with title and menutype for create. Lowercase ASCII letters, digits and hyphens.'],
             'link' => ['type' => 'string', 'description' => 'Absolute HTTP(S), root-relative path or fragment.'],
             'after_id' => ['type' => 'integer'],
             'associations' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'All peer IDs except id. Use [] to detach.'],
@@ -121,8 +123,8 @@ final class MenuItemSaveTool extends MenuItemListTool
     {
         $op = $args['operation'] ?? '';
         $allowed = [
-            'create' => ['title', 'link', 'language', 'alias', 'menutype', 'parent_id'],
-            'update' => ['id', 'title', 'link'],
+            'create' => ['title', 'link', 'language', 'alias', 'menutype', 'parent_id', 'article_id'],
+            'update' => ['id', 'title', 'link', 'published'],
             'order' => ['id', 'after_id'],
             'associate' => ['id', 'associations'],
         ];
@@ -136,7 +138,7 @@ final class MenuItemSaveTool extends MenuItemListTool
         if ($op !== 'create' && (!$row || $row['checked_out'] || (int) $row['published'] < 0)) {
             return $invalid;
         }
-        $fields = array_intersect_key($args, array_flip(['title', 'link']));
+        $fields = array_intersect_key($args, array_flip(['title', 'link', 'published']));
         if (isset($fields['title']) && (trim($fields['title']) === '' || mb_strlen($fields['title']) > 255 || strpbrk($fields['title'], '<>') !== false)) {
             return $invalid;
         }
@@ -144,11 +146,28 @@ final class MenuItemSaveTool extends MenuItemListTool
             || !preg_match('~^(?:https?://[^/]|/(?!/)|#)~i', $fields['link']) || preg_match('/[\x00-\x20<>"\\\\]/', $fields['link']))) {
             return $invalid;
         }
+        if (isset($fields['published'])) {
+            if (!in_array($fields['published'], [0, 1], true) || !empty($row['home'])) return $invalid;
+            if ($fields['published'] && (int) $row['parent_id'] !== 1 && (int) ($rows[$row['parent_id']]['published'] ?? 0) !== 1) return $invalid;
+            foreach ($rows as $child) {
+                if (!$fields['published'] && (int) $child['parent_id'] === $id && (int) $child['published'] === 1) {
+                    return ['error' => 'Unpublish child items first.', 'code' => 'published_children'];
+                }
+            }
+        }
         if ($op === 'create') {
             $parent = (int) ($args['parent_id'] ?? 1);
             $menu = $args['menutype'] ?? '';
             $lang = $args['language'] ?? '*';
             $alias = $args['alias'] ?? '';
+            $articleId = $args['article_id'] ?? null;
+            if (isset($fields['link']) === isset($articleId) || !isset($fields['title'])) return $invalid;
+            if (isset($articleId)) {
+                if (!is_int($articleId) || $articleId < 1) return $invalid;
+                $language = $this->db->setQuery('SELECT language FROM #__content WHERE state >= 0 AND id=' . $articleId)->loadResult();
+                if (!$language || !in_array($language, ['*', $lang], true)) return $invalid;
+                $fields['link'] = 'index.php?option=com_content&view=article&id=' . $articleId;
+            }
             if (count($fields) !== 2 || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $alias) || strlen($alias) > 255
                 || ($parent !== 1 && (($rows[$parent]['menutype'] ?? null) !== $menu || $rows[$parent]['checked_out']
                     || (int) $rows[$parent]['published'] < 0 || !in_array($rows[$parent]['language'], ['*', $lang], true)))
@@ -160,6 +179,10 @@ final class MenuItemSaveTool extends MenuItemListTool
                 if ((int) $other['parent_id'] === $parent && $other['alias'] === $alias) {
                     return ['error' => 'Use another alias under this parent.', 'code' => 'alias_collision'];
                 }
+            }
+            if (isset($articleId)) {
+                $fields['component_id'] = (int) \Joomla\CMS\Component\ComponentHelper::getComponent('com_content')->id;
+                $fields['type'] = 'component';
             }
             return ['fields' => $fields + ['alias' => $alias, 'menutype' => $menu, 'parent_id' => $parent,
                 'language' => $lang, 'published' => 0, 'type' => 'url', 'client_id' => 0, 'access' => 1]];

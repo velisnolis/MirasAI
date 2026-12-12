@@ -20,6 +20,8 @@ require_once $yoothemeToolSrc . '/AbstractTemplateElementWriteTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementAddTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementUpdatePropsTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementMoveTool.php';
+require_once $libSrc . '/Tool/FieldsListTool.php';
+require_once $libSrc . '/Tool/FieldsUpdateTool.php';
 require_once $libSrc . '/Tool/MenuItemListTool.php';
 require_once $libSrc . '/Tool/MenuItemSaveTool.php';
 require_once $yoothemeToolSrc . '/TemplateElementTransferTool.php';
@@ -148,10 +150,15 @@ expect('read tool exposes annotations readOnlyHint', $readOnlyDecoded['annotatio
 expect('read tool exposes annotations destructiveHint', $readOnlyDecoded['annotations']['destructiveHint'] ?? null, false);
 expect('read tool exposes annotations idempotentHint', $readOnlyDecoded['annotations']['idempotentHint'] ?? null, true);
 
+$fieldSchema = schemaForToolWithoutConstructor(\Mirasai\Library\Tool\FieldsUpdateTool::class);
+expect('Joomla field writes bind article, key, value and version', $fieldSchema['required'], ['article_id','field','value','if_match']);
+expect('Joomla fields advertise token', isset($fieldSchema['properties']['preview_token']), true);
+
 $menuClass = \Mirasai\Library\Tool\MenuItemSaveTool::class;
 $menuSchema = schemaForToolWithoutConstructor($menuClass);
 expect('menu writes require the tree etag', $menuSchema['required'], ['operation', 'if_match']);
 expect('menu advertises preview_token', isset($menuSchema['properties']['preview_token']), true);
+expect('Joomla menu article links and publication', isset($menuSchema['properties']['article_id'], $menuSchema['properties']['published']), true);
 $menuTool = (new ReflectionClass($menuClass))->newInstanceWithoutConstructor();
 $menuPlan = new ReflectionMethod($menuClass, 'plan');
 $menuVerify = new ReflectionMethod($menuClass, 'verified');

@@ -1,3 +1,4 @@
+import { mediaTool, uploadMedia } from './media-upload.mjs';
 import { readFileSync } from 'node:fs';
 import { findSite } from './config.mjs';
 import { MirasaiHostClient, setUpstreamClient, unexpectedPreflightResult } from './site-client.mjs';
@@ -89,6 +90,7 @@ export function createRouterHandler(registry, options = {}) {
 
 export function routerTools() {
   return [
+    { ...mediaTool, annotations: guardedWriteAnnotations() },
     {
       name: 'mirasai/sites-list',
       description: 'List sites configured in the local MirasAI MCP router registry.',
@@ -282,6 +284,12 @@ async function callRouterTool(registry, clientFactory, params) {
 
   const destinationError = await requireWriteDestination(registry, clientFactory, name, args);
   if (destinationError) return callToolResult(destinationError, true);
+
+  if (name === 'mirasai/media-upload') {
+    const site = findSite(registry, args.site_id);
+    const result = await uploadMedia(site, clientFactory(site), args);
+    return callToolResult(result, !!result.error);
+  }
 
   if (name === 'mirasai/sites-list') {
     return callToolResult({

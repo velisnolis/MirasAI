@@ -2,7 +2,7 @@
 
 This package is the WordPress host plugin for the MirasAI multi-platform architecture.
 
-Current internal version: `0.20.0`.
+Current internal version: `0.21.0`.
 
 It is not a wrapper around Novamira or the WordPress MCP Adapter. It implements the MirasAI Host MCP Contract directly so the local `@miras/mirasai-mcp` router can treat WordPress and Joomla hosts consistently.
 
@@ -22,7 +22,7 @@ npm run build:zip
 The ZIP is written to:
 
 ```text
-dist/mirasai-wp-0.20.0.zip
+dist/mirasai-wp-0.21.0.zip
 ```
 
 Authenticate with:
@@ -127,6 +127,8 @@ POST /wp-json/mirasai/v1/checks/cache/purge
 - `template/widget-translate`
 - `template/snapshot-list`
 - `template/snapshot-restore`
+- `menu/item-list` and `menu/item-save` for classic menus
+- `fields/list` and `fields/update` for ACF post values
 - `menu/position-list`
 - `menu/position-assign`
 - `acf/status`

@@ -90,7 +90,7 @@ class AgentPlaybook
                     'content read/translate',
                     'YOOtheme Builder layouts',
                     'Style read/diagnose',
-                    'ACF read',
+                    'ACF discovery and guarded field values',
                     'guarded Style write only when you already have compiled LTR/RTL CSS',
                 ],
                 'cannot' => [
@@ -159,7 +159,10 @@ class AgentPlaybook
                 'do' => 'Read or translate posts/pages/terms; publish, unpublish, move or rename a page.',
                 'best' => 'content/list, content/read, then content/translate with if_match. MirasAI does not auto-translate.',
                 'page_status_parent_slug' => 'content/update changes the status (draft or publish), the parent or the slug of an existing page, and nothing else. if_match is the etag of content/read. The dry run gives the permalink before and after, for the page and the pages under it; it does not look for links to the old URL, and WordPress stores no redirect for a page that moves.',
-                'not_covered' => 'Creating or deleting pages, titles, media uploads and menu items have no tool here: use the WordPress admin, the REST API or WP-CLI.',
+                'menu' => 'Classic menus use menu/item-list with menu_id and menu/item-save. Use convert only to detach a page link. Preview then confirm with preview_token and if_match.',
+                'fields' => 'Use fields/list with post_id for assigned ACF keys. Only writable entries accept fields/update with the ETag and preview_token.',
+                'media' => 'On the local router use mirasai/media-upload with site_id, a dedicated media_root and native Application Password. Confirm the exact manifest.',
+                'not_covered' => 'Use the WordPress admin or WP-CLI for page creation, deletion and titles.',
                 'ssh' => 'Unnecessary unless debugging WPML/Polylang outside MCP.',
             ],
             [
