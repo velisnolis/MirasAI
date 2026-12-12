@@ -79,6 +79,11 @@ touch($theme . '/less/theme.nioh-studio.less', $sourceMtime);
 touch($theme . '/vendor/assets/uikit/current.less', $sourceMtime);
 
 $helper = new YoothemeStyleHelper(null, $fixture);
+$probe = new YoothemeStyleHelper(null, $fixture . '/site');
+checkJoomlaStyle('a creatable directory is ready without a write', $probe->snapshotReadiness() === ['ready' => true, 'exists' => false] && !file_exists($fixture . '/mirasai-backups'));
+file_put_contents($fixture . '/mirasai-backups', 'blocked');
+checkJoomlaStyle('a file blocking creation is detected', $probe->snapshotReadiness()['ready'] === false);
+unlink($fixture . '/mirasai-backups');
 $config = [
     'style' => 'nioh-studio:white-blue',
     'less' => ['@global-primary-background' => '#07155E'],

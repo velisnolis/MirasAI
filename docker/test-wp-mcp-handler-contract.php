@@ -68,6 +68,7 @@ require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/LayoutSnapshotSto
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Tool/ToolRegistry.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Mcp/McpActionRecord.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Mcp/PreviewToken.php';
+require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Mcp/ToolAccess.php';
 require_once dirname(__DIR__) . '/packages/mirasai-wp/src/Mcp/McpHandler.php';
 
 use Mirasai\WordPress\Mcp\McpHandler;
@@ -165,6 +166,22 @@ $dangerous = new TestWpDangerousTool();
 $registry->register($guarded);
 $registry->register($dangerous);
 $handler = new McpHandler($registry);
+$monitor = bin2hex(random_bytes(32));
+putenv('MIRASAI_MONITOR_TOKEN_SHA256=' . hash('sha256', $monitor));
+expectWpMcpHandler('monitor digest matches', Mirasai\WordPress\Mcp\ToolAccess::profile($monitor), 'monitor');
+expectWpMcpHandler('mismatched token is not authorized', Mirasai\WordPress\Mcp\ToolAccess::profile($monitor . 'x'), null);
+expectWpMcpHandler('monitor cannot query the DB', Mirasai\WordPress\Mcp\ToolAccess::permits('monitor', 'db/query'), false);
+expectWpMcpHandler('monitor cannot edit', Mirasai\WordPress\Mcp\ToolAccess::permits('monitor', 'template/element-add'), false);
+expectWpMcpHandler('builder can transfer', Mirasai\WordPress\Mcp\ToolAccess::permits('builder', 'template/element-transfer'), true);
+expectWpMcpHandler('builder cannot execute', Mirasai\WordPress\Mcp\ToolAccess::permits('builder', 'sandbox/execute-php'), false);
+$scoped = $handler->handleRequest(['method' => 'tools/list', 'id' => 1], 'monitor');
+expectWpMcpHandler('scoped listing hides unrelated tools', $scoped['result']['tools'] ?? null, []);
+$denied = $handler->handleRequest(['method' => 'tools/call', 'id' => 1, 'params' => [
+    'name' => 'test/guarded', 'arguments' => ['confirm_guarded_write' => true],
+]], 'monitor');
+expectWpMcpHandler('direct invocation is also denied', $denied['error']['code'] ?? null, -32602);
+putenv('MIRASAI_MONITOR_TOKEN_SHA256');
+
 
 $blockedGuarded = callWpMcpTool($handler, 'test/guarded', []);
 expectWpMcpHandler('guarded write without dry_run or confirmation is blocked centrally', $blockedGuarded['structuredContent']['code'] ?? null, 'guarded_write_confirmation_required');

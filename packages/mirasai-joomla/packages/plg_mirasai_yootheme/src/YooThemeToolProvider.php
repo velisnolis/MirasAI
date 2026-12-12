@@ -16,6 +16,7 @@ use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementReplaceChildrenTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\MenuMigrateThemeToModulesTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementListTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementMoveTool;
+use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementTransferTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementReadTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementSchemaTool;
 use Mirasai\Plugin\Mirasai\Yootheme\Tool\TemplateElementSourceDeleteTool;
@@ -107,6 +108,7 @@ class YooThemeToolProvider implements ToolProviderInterface
             'template/element-add',
             'template/element-update-props',
             'template/element-move',
+            'template/element-transfer',
             'template/element-clone',
             'template/element-delete',
             'template/element-replace-children',
@@ -147,6 +149,7 @@ class YooThemeToolProvider implements ToolProviderInterface
             'template/element-add'          => new TemplateElementAddTool(),
             'template/element-update-props' => new TemplateElementUpdatePropsTool(),
             'template/element-move'         => new TemplateElementMoveTool(),
+            'template/element-transfer'     => new TemplateElementTransferTool(),
             'template/element-clone'        => new TemplateElementCloneTool(),
             'template/element-delete'       => new TemplateElementDeleteTool(),
             'template/element-replace-children' => new TemplateElementReplaceChildrenTool(),

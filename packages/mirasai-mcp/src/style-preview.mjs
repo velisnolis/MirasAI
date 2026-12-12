@@ -244,6 +244,7 @@ export async function previewStyle({
 
   return {
     ok: candidate.ok,
+    ...(sources.snapshot_readiness ? { snapshot_readiness: sources.snapshot_readiness } : {}),
     style: {
       id: sources.style_id,
       variation: activeVariation,
@@ -339,6 +340,15 @@ export async function updateStyle({
       ...preview,
       ok: false,
       stage: preview.stage ?? 'compile',
+    };
+  }
+
+  if (preview.snapshot_readiness?.ready === false) {
+    return {
+      ok: false,
+      code: preview.snapshot_readiness.code,
+      stage: 'snapshot',
+      error: preview.snapshot_readiness.action_required,
     };
   }
 

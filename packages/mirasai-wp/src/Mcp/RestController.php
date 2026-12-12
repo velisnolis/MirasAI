@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Mirasai\WordPress\Mcp;
 
+require_once __DIR__ . '/ToolAccess.php';
+
 class RestController
 {
     private McpHandler $handler;
@@ -31,7 +33,7 @@ class RestController
         $token = $this->header($request, 'x-mirasai-token');
 
         if ($token !== '') {
-            if ($this->isValidToken($token)) {
+            if (ToolAccess::profile($token) !== null || $this->isValidToken($token)) {
                 return true;
             }
 
@@ -78,7 +80,7 @@ class RestController
             ], 400);
         }
 
-        $response = $this->handler->handleRequest($payload);
+        $response = $this->handler->handleRequest($payload, ToolAccess::profile($this->header($request, 'x-mirasai-token')));
 
         if ($response === null) {
             return new \WP_REST_Response(null, 204);

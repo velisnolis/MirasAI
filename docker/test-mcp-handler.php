@@ -17,6 +17,7 @@ require_once $libSrc . '/Tool/ToolRegistry.php';
 require_once $libSrc . '/Mcp/McpActionRecord.php';
 require_once $libSrc . '/Mcp/PreviewToken.php';
 require_once $libSrc . '/Mcp/McpActionLog.php';
+require_once $libSrc . '/Mcp/ToolAccess.php';
 require_once $libSrc . '/Mcp/McpHandler.php';
 
 use Mirasai\Library\Mcp\McpHandler;
@@ -86,6 +87,22 @@ $registry->register(new SuccessResultTool());
 $registry->register(new ErrorResultTool());
 $registry->register($guarded);
 $handler = new McpHandler($registry);
+$monitor = bin2hex(random_bytes(32));
+putenv('MIRASAI_MONITOR_TOKEN_SHA256=' . hash('sha256', $monitor));
+expectHandler('monitor digest matches', Mirasai\Library\Mcp\ToolAccess::profile($monitor), 'monitor');
+expectHandler('mismatched token is not authorized', Mirasai\Library\Mcp\ToolAccess::profile($monitor . 'x'), null);
+expectHandler('monitor cannot query the DB', Mirasai\Library\Mcp\ToolAccess::permits('monitor', 'db/query'), false);
+expectHandler('monitor cannot edit', Mirasai\Library\Mcp\ToolAccess::permits('monitor', 'template/element-add'), false);
+expectHandler('builder can transfer', Mirasai\Library\Mcp\ToolAccess::permits('builder', 'template/element-transfer'), true);
+expectHandler('builder cannot execute', Mirasai\Library\Mcp\ToolAccess::permits('builder', 'sandbox/execute-php'), false);
+$scoped = $handler->handleRequest(['method' => 'tools/list', 'id' => 1], 'monitor');
+expectHandler('scoped listing hides unrelated tools', $scoped['result']['tools'] ?? null, []);
+$denied = $handler->handleRequest(['method' => 'tools/call', 'id' => 1, 'params' => [
+    'name' => 'test/guarded', 'arguments' => ['confirm_guarded_write' => true],
+]], 'monitor');
+expectHandler('direct invocation is also denied', $denied['error']['code'] ?? null, -32602);
+putenv('MIRASAI_MONITOR_TOKEN_SHA256');
+
 
 $success = $handler->handleRequest([
     'jsonrpc' => '2.0',

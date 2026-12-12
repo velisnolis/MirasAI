@@ -2,7 +2,7 @@
 
 MirasAI is a multi-platform MCP toolkit for controlled AI access to CMS sites.
 
-The latest release is [`0.19.0`](https://github.com/velisnolis/MirasAI/releases/tag/v0.19.0). See the [0.19.0 YOOtheme 5.1 element placement, open Builder guidance and `template/read` since](docs/releases/0.19.0.md), the [0.18.3 Joomla source-language fix](docs/releases/0.18.3.md), the [0.18.2 template translation overwrite fix](docs/releases/0.18.2.md), the [0.18.1 ReReplacer tools under elevation](docs/releases/0.18.1.md), the [0.18.0 layout snapshots and restore](docs/releases/0.18.0.md), the [0.17.0 router onboarding, worker pinning and WordPress model introspection](docs/releases/0.17.0.md), the [0.16.0 explicit write destinations, bounded reads and binding diagnostics](docs/releases/0.16.0.md), the [0.15.0 first layout, page status and menu position](docs/releases/0.15.0.md), the [0.14.0 batched Builder writes, path diagnosis and fallback text](docs/releases/0.14.0.md), the [0.13.0 warnings from real sites and row layouts](docs/releases/0.13.0.md), the [0.12.0 site audit, template switching and validation](docs/releases/0.12.0.md), the [0.11.0 verification, template and activity log tools](docs/releases/0.11.0.md), the [0.10.4 post-update checks](docs/releases/0.10.4.md), the [0.10.2 WordPress updater fixes](docs/releases/0.10.2.md) and the [0.10.1 Style fixes](docs/releases/0.10.1.md). See the [0.10.0 migration notes](docs/releases/0.10.0.md) before updating translation callers. MirasAI includes:
+The latest release is [`0.20.0`](https://github.com/velisnolis/MirasAI/releases/tag/v0.20.0). See the [0.20.0 Builder transfers, scoped tokens and Joomla menus](docs/releases/0.20.0.md), the [0.19.0 YOOtheme 5.1 element placement, open Builder guidance and `template/read` since](docs/releases/0.19.0.md), the [0.18.3 Joomla source-language fix](docs/releases/0.18.3.md), the [0.18.2 template translation overwrite fix](docs/releases/0.18.2.md), the [0.18.1 ReReplacer tools under elevation](docs/releases/0.18.1.md), the [0.18.0 layout snapshots and restore](docs/releases/0.18.0.md), the [0.17.0 router onboarding, worker pinning and WordPress model introspection](docs/releases/0.17.0.md), the [0.16.0 explicit write destinations, bounded reads and binding diagnostics](docs/releases/0.16.0.md), the [0.15.0 first layout, page status and menu position](docs/releases/0.15.0.md), the [0.14.0 batched Builder writes, path diagnosis and fallback text](docs/releases/0.14.0.md), the [0.13.0 warnings from real sites and row layouts](docs/releases/0.13.0.md), the [0.12.0 site audit, template switching and validation](docs/releases/0.12.0.md), the [0.11.0 verification, template and activity log tools](docs/releases/0.11.0.md), the [0.10.4 post-update checks](docs/releases/0.10.4.md), the [0.10.2 WordPress updater fixes](docs/releases/0.10.2.md) and the [0.10.1 Style fixes](docs/releases/0.10.1.md). See the [0.10.0 migration notes](docs/releases/0.10.0.md) before updating translation callers. MirasAI includes:
 
 - a production Joomla host package;
 - a WordPress host plugin;
@@ -70,7 +70,7 @@ Hosts can still be used directly over HTTP MCP. The router is the preferred oper
 | --- | --- | --- | --- |
 | Version | `0.10.0` | `0.10.0` | `0.10.0` |
 | Endpoint | `/api/v1/mirasai/mcp` | `/wp-json/mirasai/v1/mcp` | stdio MCP |
-| Auth | Joomla API token, Super User gated | WordPress Application Password + `manage_options`; MirasAI token fallback | 1Password/env/dev secret refs |
+| Auth | Joomla API token with `core.admin` or scoped token | Application Password with `manage_options` or a MirasAI token (full or scoped) | 1Password/env/dev secret refs |
 | Dashboard | Full admin dashboard, onboarding, status, elevation | Compact onboarding/status dashboard | CLI registry |
 | Automatic updates | XML feed serves published `0.9.0` until this tag exists | JSON feed serves published `0.9.0` until this tag exists | No feed; install the release tarball |
 | Last live canary | Joomla 5 + YOOtheme Pro 5.0.40 lab (`0.9.0`) | WordPress 7.0.4 + PHP 8.4 + YOOtheme Pro 5.0.40 (`0.9.0`) | Guarded Style compile/write and provenance readback exercised against a client WordPress site on 2026-08-17 |
@@ -193,7 +193,7 @@ Joomla endpoint:
 /api/v1/mirasai/mcp
 ```
 
-Authentication uses a Joomla API token. The authenticated user must be authorized for `core.admin`; in practice, use a `Super User` token.
+Full access uses a Joomla API token. The authenticated user must be authorized for `core.admin`; in practice, use a `Super User` token.
 
 Build:
 
@@ -218,7 +218,7 @@ Install in Joomla:
    - `plg_mirasai_yootheme`
    - `plg_mirasai_rereplacer`
 5. Open `Components > MirasAI`.
-6. Create a Super User API token.
+6. Create a Super User API token for full access or configure a [restricted profile](docs/agent-routes.md#restricted-profiles).
 7. Run `tools/list` or `system/diagnose`.
 
 Minimal direct call:
@@ -246,7 +246,7 @@ Preferred authentication is a WordPress Application Password:
 Authorization: Basic base64(username:application-password)
 ```
 
-The authenticated WordPress user must have `manage_options`.
+The authenticated WordPress user must have `manage_options` for full access. [Restricted profiles](docs/agent-routes.md#restricted-profiles) use a separate token.
 
 Build and package:
 
@@ -300,8 +300,10 @@ the state (`0` or `1`) of an existing article. It does not create, delete,
 trash or archive, and it never writes a title or content; posts and other post
 types are refused. The preview gives the permalink before and after, for the
 page and the pages under it (WordPress), or the menu items that point to the
-article (Joomla). It does not look for links to the old URL. Media uploads and
-menu items have no tool: use the CMS or its own API.
+article (Joomla). It does not look for links to the old URL. Use the CMS for
+media uploads and WordPress menus. On updated hosts, see [Joomla menus and
+Builder transfers](docs/agent-routes.md#guarded-operations) for the new tools.
+Available since 0.20.0. Check `tools/list` on each site.
 
 ### YOOtheme
 

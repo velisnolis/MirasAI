@@ -12,6 +12,7 @@ use Joomla\Router\Route;
 use Mirasai\Library\Mcp\JoomlaApiTokenAuthenticator;
 use Mirasai\Library\Mcp\McpActionLog;
 use Mirasai\Library\Mcp\McpHandler;
+use Mirasai\Library\Mcp\ToolAccess;
 use Mirasai\Library\Mcp\McpPathNormalizer;
 use Mirasai\Library\Tool\ToolRegistry;
 
@@ -54,21 +55,24 @@ final class MirasaiWebservices extends CMSPlugin implements SubscriberInterface
             return;
         }
 
-        $user = $this->authenticateToken($token);
+        $profile = ToolAccess::profile($token);
+        $user = $profile === null ? $this->authenticateToken($token) : null;
 
-        if (!$user) {
+        if (!$user && $profile === null) {
             $this->sendJson(['jsonrpc' => '2.0', 'error' => ['code' => -32000, 'message' => 'Invalid API token'], 'id' => null], 401);
 
             return;
         }
 
 
-        McpActionLog::setUser($user);
+        if ($user) {
+            McpActionLog::setUser($user);
+        }
 
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
         if ($method === 'POST') {
-            $this->handleJsonRpc();
+            $this->handleJsonRpc($profile);
         } elseif ($method === 'GET') {
             $this->handleSse();
         } else {
@@ -76,7 +80,7 @@ final class MirasaiWebservices extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    private function handleJsonRpc(): void
+    private function handleJsonRpc(?string $profile): void
     {
         $input = file_get_contents('php://input');
         $request = json_decode($input ?: '', true);
@@ -92,7 +96,7 @@ final class MirasaiWebservices extends CMSPlugin implements SubscriberInterface
         }
 
         $handler = $this->buildHandler();
-        $response = $handler->handleRequest($request);
+        $response = $handler->handleRequest($request, $profile);
 
         if (empty($response)) {
             http_response_code(204);

@@ -15,6 +15,8 @@ class ToolRegistry
      * @var array<string, array{description: string, risk_level: string}>
      */
     private const CORE_TOOL_METADATA = [
+        'menu/item-list' => ['description' => 'Read the site menu tree, associations and ETag.', 'risk_level' => AbstractTool::RISK_READ],
+        'menu/item-save' => ['description' => 'Create unpublished URL items, change titles or links, reorder siblings and verify language groups.', 'risk_level' => AbstractTool::RISK_GUARDED_WRITE],
         'system/info' => ['description' => 'Returns comprehensive Joomla runtime information: CMS version, PHP version, DB engine, installed languages, active extensions with status, template summary (name, style ID, language assignments), YOOtheme version, environment detection, and MirasAI capabilities.', 'risk_level' => AbstractTool::RISK_READ],
         'system/diagnose' => ['description' => 'Runs a compact MirasAI diagnostic and the agent playbook: environment, tools, YOOtheme counts, elevation, and which channel (this host, local router, mcp2cli, SSH) to use for each job.', 'risk_level' => AbstractTool::RISK_READ],
         'content/list' => ['description' => 'Lists articles with their language, category, publication state, and existing translation associations.', 'risk_level' => AbstractTool::RISK_READ],
@@ -121,6 +123,8 @@ class ToolRegistry
         $registry = new self();
 
         // Core tools — registered lazily by class name.
+        $registry->registerLazy('menu/item-list', MenuItemListTool::class, 'core', self::CORE_TOOL_METADATA['menu/item-list']);
+        $registry->registerLazy('menu/item-save', MenuItemSaveTool::class, 'core', self::CORE_TOOL_METADATA['menu/item-save']);
         $registry->registerLazy('system/info',                 SystemInfoTool::class, 'core', self::CORE_TOOL_METADATA['system/info']);
         $registry->registerLazy('system/diagnose',             SystemDiagnoseTool::class, 'core', self::CORE_TOOL_METADATA['system/diagnose']);
         $registry->registerLazy('content/list',                ContentListTool::class, 'core', self::CORE_TOOL_METADATA['content/list']);

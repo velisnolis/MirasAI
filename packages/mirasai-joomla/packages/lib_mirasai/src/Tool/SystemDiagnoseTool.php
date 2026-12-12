@@ -67,6 +67,7 @@ class SystemDiagnoseTool extends AbstractTool
             'template/element-add',
             'template/element-update-props',
             'template/element-move',
+            'template/element-transfer',
             'template/element-clone',
             'template/element-delete',
             'template/read',
@@ -79,6 +80,11 @@ class SystemDiagnoseTool extends AbstractTool
         ];
         $this->addCheck($checks, 'layout_snapshots', !$yootheme['installed'] || $yootheme['layout_snapshots']['available'], 'The layout snapshot table exists, so Builder writes can be undone.');
         $this->addCheck($checks, 'production_elevation', $environment !== 'production' || !$elevation['active'], 'Production elevation is inactive by default.', $elevation);
+
+        if (isset($yootheme['style_snapshot'])) {
+            $this->addCheck($checks, 'style_snapshot', $yootheme['style_snapshot']['ready'],
+                $yootheme['style_snapshot']['action_required'] ?? 'The Style backup location is writable.');
+        }
 
         $status = $this->overallStatus($checks);
 
@@ -121,6 +127,8 @@ class SystemDiagnoseTool extends AbstractTool
 
         return [
             'installed' => is_file($templatePath),
+            'style_snapshot' => class_exists(\Mirasai\Plugin\Mirasai\Yootheme\Tool\YoothemeStyleHelper::class)
+                ? (new \Mirasai\Plugin\Mirasai\Yootheme\Tool\YoothemeStyleHelper())->snapshotReadiness() : null,
             'template_version' => $version,
             'system_plugin_enabled' => $this->isPluginEnabled('system', 'yootheme'),
             'template_count' => $this->countYoothemeTemplates(),
@@ -270,6 +278,7 @@ class SystemDiagnoseTool extends AbstractTool
             'template/element-add',
             'template/element-update-props',
             'template/element-move',
+            'template/element-transfer',
             'template/element-clone',
             'template/element-delete',
             'template/translate',

@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Mirasai\WordPress\Tool;
 
+use Mirasai\WordPress\Mcp\PreviewToken;
+
+require_once __DIR__ . '/../Mcp/PreviewToken.php';
+
 abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
 {
     /** @var array<string, mixed>|null the layout applyToLayout() is working on */
@@ -27,6 +31,34 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
         } finally {
             $this->layoutInMemory = null;
         }
+    }
+
+    // Only the most recent, verified write can acknowledge a lost reply.
+    protected function replay(array $args, string $storage, string $id, string $current): ?array
+    {
+        if (($args['dry_run'] ?? false) || ($args['confirm_guarded_write'] ?? false) !== true) {
+            return null;
+        }
+
+        $store = (new LayoutSnapshots(new YoothemeWpHelper()))->store();
+        if (!$store->isAvailable()) {
+            return null;
+        }
+        $last = $store->listFor($storage, $id, 1)[0] ?? null;
+        if (!$last || $last['outcome'] !== 'written' || $last['tool'] !== $this->getName()
+            || $last['etag_before'] !== $args['if_match'] || $last['etag_after'] !== $current) {
+            return null;
+        }
+        $row = $store->get((int) $last['id']);
+        if (($row['payload']['request_hash'] ?? null) !== PreviewToken::for($this->getName(), $args)) {
+            return null;
+        }
+
+        return [
+            'already_applied' => true, 'would_change' => false, 'dry_run' => false,
+            'old_etag' => $last['etag_before'], 'new_etag' => $current,
+            'snapshot_id' => (int) $last['id'],
+        ];
     }
 
     public function getPermissions(): array
@@ -224,7 +256,7 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
         }
 
         if (!hash_equals($target['etag'], $ifMatch)) {
-            return [
+            return $this->replay($arguments, $target['storage'], (string) $target['id'], $target['etag']) ?? [
                 'error' => 'YOOtheme layout etag mismatch. Re-read the layout and retry with the fresh etag.',
                 'code' => 'stale_etag',
                 'expected_etag' => $target['etag'],
@@ -283,10 +315,15 @@ abstract class AbstractTemplateElementWriteTool extends TemplateReadTool
                 (string) $freshTarget['id'],
                 $this->getName(),
                 $freshTarget['storage'] === 'post' ? self::postStorageOf($freshTarget) : null,
+                ['request_hash' => PreviewToken::for($this->getName(), $arguments)],
             );
 
             if (isset($begun['error'])) {
                 return $begun;
+            }
+            if ($begun['etag_before'] !== trim((string) $arguments['if_match'])) {
+                $snapshots->abandon($begun);
+                return ['error' => 'Layout changed during snapshot. Re-read before retrying.', 'code' => 'stale_etag'];
             }
 
             $snapshotId = $begun['snapshot_id'];

@@ -391,7 +391,7 @@ namespace {
     check('post_content is what the Builder writes on save', str_starts_with($GLOBALS['test_wp_posts'][7]->post_content, "<div><p>Price: \$10 at C:\\dir</p></div>\n\n<!--more-->\n<!-- {"), true);
 
     $stale = $batch->handle(['post_id' => 7, 'if_match' => $read['etag'], 'operations' => $operations, 'confirm_guarded_write' => true]);
-    check('the etag from before the write is now stale', $stale['code'] ?? null, 'stale_etag');
+    check('the same batch is recognized after a lost reply', $stale['already_applied'] ?? false, true);
 
     // YOOtheme cannot render: the layout is still written, and the answer says the HTML is the old one.
     \YOOtheme\Builder::$fails = true;

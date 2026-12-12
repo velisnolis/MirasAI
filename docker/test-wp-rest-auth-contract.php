@@ -97,6 +97,13 @@ $GLOBALS['mirasai_wp_manage_options'] = false;
 $invalidAnonymous = $controller->authorize(new FakeRestRequest(['x-mirasai-token' => 'wrong']));
 expectWpRestAuth('anonymous invalid token is rejected', $invalidAnonymous instanceof WP_Error ? $invalidAnonymous->code : null, 'mirasai_invalid_token');
 
+$monitor = bin2hex(random_bytes(32));
+putenv('MIRASAI_MONITOR_TOKEN_SHA256=' . hash('sha256', $monitor));
+$limited = new FakeRestRequest(['x-mirasai-token' => $monitor]);
+expectWpRestAuth('monitor token needs no admin account', $controller->authorize($limited), true);
+putenv('MIRASAI_MONITOR_TOKEN_SHA256');
+expectWpRestAuth('removing the hash revokes access', $controller->authorize($limited) instanceof WP_Error, true);
+
 if ($failed > 0) {
     echo "\n{$failed} WordPress REST auth contract test(s) failed.\n";
     exit(1);
