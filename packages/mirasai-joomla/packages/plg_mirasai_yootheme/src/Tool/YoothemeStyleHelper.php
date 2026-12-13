@@ -876,6 +876,14 @@ class YoothemeStyleHelper
                 return ['error' => 'The YOOtheme application loader is unavailable.'];
             }
 
+            // Reading sources, previewing and committing share a single request.
+            // Re-registering the modules duplicates Styler event listeners.
+            static $loaded = null;
+            $loaded ??= new \WeakMap();
+            $loaded[$app] ??= [];
+            if (isset($loaded[$app][$root])) {
+                return $loaded[$app][$root];
+            }
             $app->load(
                 $root
                 . '/{packages/{platform-joomla,'
@@ -888,7 +896,7 @@ class YoothemeStyleHelper
             return ['error' => 'Unable to bootstrap the YOOtheme Style runtime: ' . $exception->getMessage()];
         }
 
-        return [
+        return $loaded[$app][$root] = [
             'attempted' => true,
             'root' => $this->relativeToRoot($root),
             'platform' => 'joomla',

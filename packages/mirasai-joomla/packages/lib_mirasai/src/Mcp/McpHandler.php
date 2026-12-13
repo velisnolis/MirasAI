@@ -16,6 +16,7 @@ use Mirasai\Library\Tool\ToolRegistry;
 require_once __DIR__ . '/ClientAccess.php';
 require_once __DIR__ . '/ClientStore.php';
 require_once __DIR__ . '/Editorial.php';
+require_once __DIR__ . '/BrowserStyle.php';
 
 class McpHandler
 {
@@ -192,7 +193,7 @@ class McpHandler
             }
             unset($item);
         }
-        return ['tools' => array_merge($tools, Editorial::tools($profile))];
+        return ['tools' => array_merge($tools, Editorial::tools($profile), BrowserStyle::tools($profile))];
     }
 
     /**
@@ -205,6 +206,18 @@ class McpHandler
 
         if (!is_array($arguments)) {
             return $this->errorResponse(-32602, 'Tool arguments must be an object.');
+        }
+
+        if (is_string($toolName) && str_starts_with($toolName,'style/')) {
+            if (!$profile instanceof ClientAccess || !$profile->permits($toolName) || $editorial) {
+                return $this->errorResponse(-32602, 'Tool unavailable for this credential.');
+            }
+            try {
+                $result = BrowserStyle::run($this->registry,$profile,$toolName,$arguments);
+                return $this->wrapToolResult($result,isset($result['error']));
+            } catch (\Throwable) {
+                return $this->wrapToolResult(['error'=>'Style unavailable.', 'code'=>'style_unavailable'],true);
+            }
         }
 
         if (is_string($toolName) && ($toolName === 'access/me' || str_starts_with($toolName, 'changes/'))) {

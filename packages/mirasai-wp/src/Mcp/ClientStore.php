@@ -8,19 +8,19 @@ final class ClientStore
     private const PREFIX = 'mirasai_access_';
 
     // Read through SQL so a competing request cannot rely on stale option caches.
-    public static function changes(?int $author, ?string $id = null): array
+    public static function changes(?int $author, ?string $id = null, bool $style = false): array
     {
         global $wpdb;
-        $key = 'mirasai_change_';
+        $key = $style ? 'mirasai_style_proposal_' : 'mirasai_change_';
         $where = $id ? $wpdb->prepare('option_name = %s', $key.$id)
             : $wpdb->prepare('option_name LIKE %s', $wpdb->esc_like($key . ($author ? $author.'-' : '')).'%');
         return $wpdb->get_col("SELECT option_value FROM $wpdb->options WHERE $where ORDER BY option_id DESC LIMIT 100");
     }
 
-    public static function persist(array $change, ?string $expected = null): bool
+    public static function persist(array $change, ?string $expected = null, bool $style = false): bool
     {
         global $wpdb;
-        $name = 'mirasai_change_'.$change['change_id'];
+        $name = ($style ? 'mirasai_style_proposal_' : 'mirasai_change_').$change['change_id'];
         $value = json_encode($change, JSON_THROW_ON_ERROR);
         if (strlen($value) > 60000) return false;
         if ($expected === null) {
@@ -30,6 +30,16 @@ final class ClientStore
             "UPDATE $wpdb->options SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
             $value, $name, $expected
         )) === 1;
+    }
+
+    public static function styleSite(): string
+    {
+        return rtrim(home_url(), '/');
+    }
+
+    public static function styleRoot(): string
+    {
+        return rtrim(ABSPATH, '/');
     }
 
     public static function reviewer(): int

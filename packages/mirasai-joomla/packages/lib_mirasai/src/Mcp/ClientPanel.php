@@ -7,6 +7,10 @@ namespace Mirasai\Library\Mcp;
 final class ClientPanel
 {
     private const LABELS = [
+        'style/read'=>'Consultar colors globals',
+        'style/propose'=>'Proposar colors amb aprovació interna obligatòria',
+        'style/history'=>'Consultar propostes d’estil pròpies',
+        'style/revert'=>'Proposar la reversió d’un estil',
         'seo/audit'=>'Auditoria SEO pública',
         'seo/performance'=>'Rendiment de Google',
         'seo/queries'=>'Consultes de cerca',
@@ -55,6 +59,7 @@ final class ClientPanel
             throw new \InvalidArgumentException('Modalitat no vàlida.');
         }
         $policy['mode'] = $mode;
+        $policy['style_vars'] = preg_split('/[\s,]+/', (string) ($data['style_vars'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
         $issued = ClientAccess::issue($id, $policy, $action === 'update' ? $old : []);
         ClientStore::save($id, $issued['policy']);
         return $issued['token'];
@@ -94,6 +99,19 @@ final class ClientPanel
                 echo '<p role="alert">No s’ha pogut desar. Revisa els permisos i la configuració.</p>';
             }
         }
+        if (ClientStore::reviewer()) {
+            echo '<details><summary>Revisions d’estil · darreres 100 propostes</summary><ul>';
+            foreach (ClientStore::changes(null,null,true) as $raw) {
+                $row = json_decode($raw,true);
+                if (!is_array($row) || ($row['state'] ?? '')==='draft') continue;
+                $url = rtrim($base,'/').'/mirasai/style?id='.rawurlencode($row['change_id']);
+                $label = match ($row['state']) {
+                    'submitted'=>'Pendent de revisió', 'published'=>'Publicada', 'publishing'=>'En curs', default=>'Cal revisar',
+                };
+                echo '<li><a href="'.$esc($url).'">'.$esc($label.' · #'.$row['author'].' · '.$row['created_at']).'</a></li>';
+            }
+            echo '</ul></details>';
+        }
         echo '<p>Només s’apliquen les eines marcades i els permisos de l’usuari del web. Els canvis confirmats poden afectar contingut publicat.</p>';
         foreach (array_merge(ClientStore::ids(), [0]) as $id) {
             $p = $id ? ClientStore::read($id) : [];
@@ -118,8 +136,8 @@ final class ClientPanel
                 echo '<label><input type="checkbox" name="access[tools][]" value="' . $tool . '"' .
                     (in_array($tool, $p['tools'] ?? ['content/read'], true) ? ' checked' : '') . '> ' . $label . ' · ' . $min . '</label>';
             }
-            echo '</fieldset><p>Indica pàgines o categories. Separa els valors amb comes. Les exclusions tenen prioritat.</p><div class="access-fields">';
-            foreach (['ids'=>'ID de continguts','categories'=>'ID de categories','exclude'=>'ID exclosos','fields'=>'Camps (claus ACF o ID de Joomla)'] as $key=>$label) {
+            echo '</fieldset><p>Per al contingut, indica pàgines o categories. Els colors afecten tot el web i sempre requereixen aprovació interna. Per previsualitzar, el navegador del client rebrà les fonts LESS del tema i el LESS personalitzat. Separa els valors amb comes. Les exclusions tenen prioritat.</p><div class="access-fields">';
+            foreach (['style_vars'=>'Colors globals (p. ex. @global-primary-background)','ids'=>'ID de continguts','categories'=>'ID de categories','exclude'=>'ID exclosos','fields'=>'Camps (claus ACF o ID de Joomla)'] as $key=>$label) {
                 echo '<label>' . $label . ' <input name="access[' . $key . ']" value="' . $esc(implode(', ', $p[$key] ?? [])) . '"></label>';
             }
             echo '</div><div style="display:flex;gap:8px;flex-wrap:wrap">';

@@ -21,7 +21,7 @@ final class OAuthHttp
         return in_array($path, [
             '/.well-known/oauth-protected-resource/mirasai/mcp',
             '/.well-known/oauth-authorization-server/mirasai/oauth',
-            '/mirasai/mcp', '/mirasai/oauth/register', '/mirasai/oauth/token',
+            '/mirasai/style', '/mirasai/mcp', '/mirasai/oauth/register', '/mirasai/oauth/token',
             '/mirasai/oauth/authorize', '/mirasai/oauth/revoke', '/mirasai/oauth/connections',
         ],true);
     }
@@ -50,6 +50,32 @@ final class OAuthHttp
         header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
         $method = $_SERVER['REQUEST_METHOD'];
         if (!str_starts_with($this->site,'https://')) self::reply(['error'=>'https_required'],400);
+        if ($path === '/mirasai/style') {
+            require_once __DIR__.'/BrowserStyle.php';
+            require_once __DIR__.'/StylePage.php';
+            if (!in_array($method,['GET','POST'],true)) self::reply(null,405);
+            $key = $query['id'] ?? '';
+            if (!is_string($key) || !preg_match('/^[1-9]\d{0,15}-[a-f0-9]{32}$/D',$key)) self::reply(null,400);
+            [$id,$session] = $browser($this->site.$path.'?id='.$key);
+            if (!$id || !$session || !ClientStore::user($id)) self::reply(null,403);
+            try {
+                $body = $method==='POST' ? json_decode(file_get_contents('php://input'),true,8,JSON_THROW_ON_ERROR) : null;
+                if ($method==='POST' && !is_array($body)) self::reply(null,400);
+                $result = BrowserStyle::review(\Mirasai\WordPress\Tool\ToolRegistry::buildDefault(),$key,$id,$session,$body);
+                if (isset($result['error']) && $method==='GET') {
+                    http_response_code(409);
+                    header('Content-Type: text/plain; charset=utf-8');
+                    echo 'No es pot obrir aquesta proposta. Comprova el compte i els permisos. Si ha canviat l’estil, crea una proposta nova.';
+                    exit;
+                }
+                if (isset($result['error'])) self::reply($result,409);
+                if ($body !== null) self::reply($result);
+                StylePage::render($result);
+                exit;
+            } catch (\Throwable) {
+                self::reply(['error'=>'style_unavailable'],409);
+            }
+        }
         if ($meta = $this->oauth->metadata($path)) {
             if ($method !== 'GET') self::reply(null,405);
             self::reply($meta);
@@ -188,7 +214,7 @@ final class OAuthHttp
                 'autonomous'=>'Pots confirmar canvis que afectin directament el web públic'];
             $detail = $policy['role']==='viewer' ? 'Només lectura' : $mode[$policy['mode'] ?? 'supervised'];
             echo '<p>'.$role.' · '.$detail.'</p><ul>';
-            foreach (['tools'=>'Eines','ids'=>'Continguts','categories'=>'Categories, inclosos futurs continguts','exclude'=>'Exclusions','fields'=>'Camps'] as $key=>$label) {
+            foreach (['tools'=>'Eines','ids'=>'Continguts','categories'=>'Categories, inclosos futurs continguts','exclude'=>'Exclusions','style_vars'=>'Colors globals (amb revisió interna)','fields'=>'Camps'] as $key=>$label) {
                 if (!empty($policy[$key])) echo '<li>'.$label.' · '.$esc(implode(', ',$policy[$key])).'</li>';
             }
             echo '</ul><p>Les dades consultades es compartiran amb '.$esc($app).'. Una nova connexió substituirà l’anterior del mateix assistent.</p>';

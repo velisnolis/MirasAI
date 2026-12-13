@@ -28,6 +28,8 @@ Having mcp2cli does not mean you have the compiler. It means you can call whiche
 
 ## What each environment can actually do
 
+Delegated users with `style/read` and `style/propose` may [draft global colors](browser-style.md). Give the author the returned review URL. Only a separate administrator can publish from a CMS browser session. The table below describes direct agent operations.
+
 Capabilities are not “MirasAI is installed ⇒ everything works”. They depend on the channel, auth, and (for Style) a pinned local worker.
 
 | Job | Host HTTP only | mcp2cli → host URL | Router / mcp2cli → `mirasai-mcp serve` | SSH | Cloud agent with no 1Password/SSH |

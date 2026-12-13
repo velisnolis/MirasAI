@@ -78,7 +78,7 @@ final class Editorial
         if ($name === 'access/me') {
             if (!$profile) return ['user_id'=>ClientStore::reviewer(),'role'=>'internal'];
             return ['user_id'=>$profile->userId,'mode'=>self::mode($profile->policy)]
-                + array_intersect_key($profile->policy,array_flip(['role','ids','categories','exclude','fields','tools']));
+                + array_intersect_key($profile->policy,array_flip(['role','ids','categories','exclude','fields','style_vars','tools']));
         }
         return self::change($name,$args,$profile,$execute,$node);
     }
