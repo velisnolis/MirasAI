@@ -238,6 +238,15 @@ class DashboardPage
                 }
             </style>
 
+            <?php
+            require_once __DIR__ . '/../Mcp/ClientPanel.php';
+            $submission = null;
+            if (isset($_POST['access'])) {
+                check_admin_referer('mirasai_access');
+                $submission = wp_unslash($_POST['access']);
+            }
+            \Mirasai\WordPress\Mcp\ClientPanel::render(wp_nonce_field('mirasai_access', '_wpnonce', false, false), $submission);
+            ?>
             <h1><?php esc_html_e('MirasAI', 'mirasai'); ?></h1>
 
             <?php if (is_array($notice) && isset($notice['message'], $notice['type'])): ?>

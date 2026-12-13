@@ -30,6 +30,7 @@ class HostRequestError extends Error {
 export class MirasaiHostClient {
   constructor(site, options = {}) {
     this.site = site;
+    this.clientOnly = options.clientOnly === true;
     this.protocol = site.protocol ?? 'mirasai';
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.tokenResolver = options.tokenResolver ?? resolveToken;
@@ -50,6 +51,9 @@ export class MirasaiHostClient {
     let auth;
     try {
       auth = normalizeAuth(this.tokenResolver(this.site));
+      if (this.clientOnly && (auth.type !== 'header' || !/^mcl1\.[1-9]\d{0,15}\.[a-f0-9]{64}$/.test(auth.value))) {
+        throw new Error('client_only requires a delegated MirasAI credential.');
+      }
     } catch (caught) {
       throw new HostRequestError(
         `Host ${this.site.site_id} credentials could not be resolved: ${caught instanceof Error ? caught.message : String(caught)}`,
@@ -68,6 +72,7 @@ export class MirasaiHostClient {
     try {
       response = await this.fetchImpl(this.site.url, {
         method: 'POST',
+        ...(this.clientOnly ? { redirect: 'error' } : {}),
         headers: {
           'Content-Type': 'application/json',
           ...(this.protocol === 'mcp' ? { Accept: 'application/json, text/event-stream' } : {}),

@@ -128,6 +128,56 @@ Both hosts accept optional per-site tokens. Use a distinct random token per site
 
 Send the original token over HTTPS in `X-Joomla-Token` on Joomla's MirasAI plugin or standalone endpoint, or `X-MirasAI-Token` on WordPress. These profiles apply to MirasAI tools independently of CMS user roles. Check the filtered `tools/list` for actual access. Remove the corresponding digest to revoke the token and reload the PHP environment if needed.
 
+## Delegated client accounts
+
+An administrator opens **Accessos i permisos de clients** in MirasAI on the target site. Choose an active CMS user, a role and the individual tools. Give the client only the credential displayed on creation or rotation. The CMS stores a digest. Editing rights keeps the credential and invalidates pending previews. Rotation replaces the credential and revocation removes the grant. Disable or revoke access when a user leaves.
+
+| Role ceiling | Additional tools available for selection |
+| --- | --- |
+| Consulta | `content/read`, `fields/list` |
+| Editor | `fields/update`, `template/element-list`, `template/element-update-props` for plain text in text and headline nodes |
+| Avançat | `template/element-move` within the same layout, `content/update` for publication status on WordPress pages or Joomla articles |
+
+Select the corresponding read tool for each write. Choose explicit content IDs or direct categories. Either match qualifies, exclusions always win. Category grants include future content in the category. Field tools require explicit ACF field keys or Joomla field IDs. Native account permissions still apply at execution, including Joomla field permissions. Changes to live pages may be visible immediately. A Builder write needs no separate publication step.
+
+Use the same HTTPS token headers as the restricted profiles above. Give a client a dedicated router registry, one site and a separate credential source. Keep the technical registry and its secrets outside the client's environment.
+
+```json
+{
+  "schema_version": 1,
+  "client_only": true,
+  "sites": [{
+    "site_id": "client",
+    "label": "Client",
+    "platform": "wordpress",
+    "url": "https://example.org/wp-json/mirasai/v1/mcp",
+    "token_env": "MIRASAI_CLIENT_TOKEN"
+  }]
+}
+```
+
+For Joomla use platform `joomla` and the site's MirasAI endpoint. The router accepts `token_env` or `token_ref` in this mode and omits its own tools. The host checks access on every call, including calls made directly over HTTP.
+
+### Editorial workflow for delegated users
+
+Start with `access/me` and `tools/list`. The client can call an underlying write tool with `dry_run=true` to validate input. Direct confirmation is blocked. Use one proposal per operation. Content stays on the host. A draft stores the intended operation, original ETag, comparison and inverse in the current site's database. It creates no CMS post or article.
+
+1. Read the assigned target and pass its ETag as `if_match` inside `changes/create`. For example, a WordPress field change takes the following arguments.
+
+   ```json
+   {"tool":"fields/update","arguments":{"post_id":12,"field":"field_hours","value":"Monday","if_match":"<etag>"}}
+   ```
+
+2. Call `changes/preview` with the returned `change_id`. Show the user the target and the before/after values. Builder moves compare paths. Draft-only users stop here.
+3. In supervised mode (editor default), the author calls `changes/submit`. A different administrator with an individual CMS identity finds the proposal in `changes/history`, previews it and explicitly confirms `changes/approve` with `change_id`, `preview_token` and `confirm_guarded_write=true`. Shared technical profiles cannot approve.
+4. The author previews the approved proposal again. Autonomous users (advanced default) can proceed from the initial preview. After explicit client confirmation call `changes/apply` with the ID, that author's preview token and `confirm_guarded_write=true`. A token is specific to the identity, operation and proposal state. The server rechecks the grant, CMS permissions and ETag. Applied edits to published content can immediately reach visitors.
+5. Reread the target. For a conflict create a fresh proposal. If the state is `applying` or `needs_review`, inspect the target before taking any further action. A lost response may follow a successful write.
+6. `changes/history` considers the latest 100 records for that identity (site-wide for administrators) and filters by current scope. Use `changes/preview` for the comparison and `changes/revert` on an applied ID to prepare a new inverse draft with the post-write ETag. It follows the same approval path. A later modification can prevent reversal.
+
+The supported operations are scalar fields with a restorable value, existing plain text in text/headline nodes, moves within one parent and supported page/article publication states. The server refuses proposals it cannot safely reverse. The comparison is a data diff, not a rendered copy. The workflow records delegated operations only. Technical writes and native CMS changes retain their own audit mechanisms. An already-open Builder can still save an older layout over an applied edit (see [F-050](yootheme-builder-findings.md#f-050--un-builder-obert-pot-desfer-una-escriptura-de-mirasai-en-desar)).
+
+Grant changes invalidate pending confirmations. Revocation does not erase the audit history. WordPress stores changes as non-autoloaded site options and Joomla uses user profile rows. These records contain content, including earlier values. Access to database exports must be restricted. There is no automatic expiry.
+
 ## Depends on
 
 **Host HTTP**

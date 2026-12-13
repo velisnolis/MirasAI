@@ -452,6 +452,12 @@ $coreOnboardingDetail = empty($coreMissingItems)
 }
 </style>
 
+<?php
+if (\Joomla\CMS\Factory::getApplication()->getIdentity()->authorise('core.admin')) {
+    $submission = isset($_POST['access']) && \Joomla\CMS\Session\Session::checkToken('post') ? $_POST['access'] : null;
+    \Mirasai\Library\Mcp\ClientPanel::render(\Joomla\CMS\HTML\HTMLHelper::_('form.token'), $submission);
+}
+?>
 <div class="mirasai-dashboard" data-mirasai-dashboard>
     <div class="mirasai-dashboard-tabs" role="tablist" aria-label="<?php echo Text::_('COM_MIRASAI_DASHBOARD_TABS_LABEL'); ?>">
         <button

@@ -31,8 +31,11 @@ final class ToolAccess
         return null;
     }
 
-    public static function permits(string $profile, string $tool): bool
+    public static function permits(string|ClientAccess $profile, string $tool): bool
     {
+        if ($profile instanceof ClientAccess) {
+            return $profile->permits($tool);
+        }
         return match ($profile) {
             'monitor' => in_array($tool, self::DIAGNOSTICS, true),
             'builder' => in_array($tool, self::BUILDER, true) || in_array($tool, self::DIAGNOSTICS, true),
