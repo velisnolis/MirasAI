@@ -43,6 +43,22 @@ final class MirasaiSystem extends CMSPlugin implements SubscriberInterface
         $this->handleSafeModeClear($app);
 
         $requestPath = Uri::getInstance()->getPath();
+        if ($app->isClient('site') && (str_starts_with($requestPath,'/mirasai/') || str_starts_with($requestPath,'/.well-known/oauth-'))
+            && \Mirasai\Library\Mcp\OAuthHttp::matches($requestPath)) {
+            $site = rtrim(Uri::root(),'/');
+            $endpoint = new \Mirasai\Library\Mcp\OAuthHttp($site,(string)$app->get('secret'));
+            $endpoint->serve($requestPath,$_GET,$_POST,static function (string $url) use ($app,$site): array {
+                $user = $app->getIdentity();
+                if ($user->guest) {
+                    $app->redirect($site.'/index.php?option=com_users&view=login&return='.rawurlencode(base64_encode($url)));
+                    exit;
+                }
+                return [(int)$user->id,Session::getFormToken(),$user->name];
+            },function ($request,$grant,$user) use ($app) {
+                $app->loadIdentity($user);
+                return $this->buildHandler()->handleRequest($request,$grant);
+            });
+        }
         $path = $this->normalizeApiPath($requestPath);
         $expectedPath = $app instanceof \Joomla\CMS\Application\ApiApplication
             ? self::API_MCP_PATH

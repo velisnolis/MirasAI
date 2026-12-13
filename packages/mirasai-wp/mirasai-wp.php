@@ -165,3 +165,27 @@ add_action('rest_api_init', static function (): void {
     $controller->registerRoutes();
     (new \Mirasai\WordPress\Checks\ChecksController())->registerRoutes();
 });
+
+add_action('init', static function (): void {
+    $path = explode('?', $_SERVER['REQUEST_URI'] ?? '')[0];
+    if (!str_starts_with($path,'/mirasai/') && !str_starts_with($path,'/.well-known/oauth-')) return;
+    require_once MIRASAI_WP_PLUGIN_DIR.'/src/Mcp/OAuthHttp.php';
+    if (!\Mirasai\WordPress\Mcp\OAuthHttp::matches($path)) return;
+    $endpoint = new \Mirasai\WordPress\Mcp\OAuthHttp(rtrim(home_url(),'/'),wp_salt('auth'));
+    $endpoint->serve($path,wp_unslash($_GET),wp_unslash($_POST),static function (string $url): array {
+        if (!is_user_logged_in()) {
+            wp_safe_redirect(wp_login_url($url));
+            exit;
+        }
+        return [get_current_user_id(),wp_get_session_token(),wp_get_current_user()->display_name];
+    },static function ($request,$grant,$user) {
+        $previous = get_current_user_id();
+        try {
+            wp_set_current_user($user->ID);
+            $handler = new \Mirasai\WordPress\Mcp\McpHandler(\Mirasai\WordPress\Tool\ToolRegistry::buildDefault());
+            return $handler->handleRequest($request,$grant);
+        } finally {
+            wp_set_current_user($previous);
+        }
+    });
+}, 20);

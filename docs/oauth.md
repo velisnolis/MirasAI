@@ -1,0 +1,38 @@
+# Accés dels clients amb OAuth
+
+Implementació en proves per a WordPress i Joomla instal·lats a l’arrel d’un domini HTTPS. No forma part de la versió publicada 0.22.0.
+
+## Connexió
+
+1. A MirasAI, obriu **Accessos i permisos de clients**. Assigneu el compte del CMS, el perfil, les eines i els continguts. Per a OAuth, compartiu només l’URL del connector. Reserveu la credencial manual per als clients que fan servir el mecanisme anterior.
+2. El client afegeix `https://web.example/mirasai/mcp` com a servidor MCP remot. Ha de seleccionar OAuth amb registre automàtic (DCR). Si l’assistent demana escollir entre CIMD i DCR, seleccioneu DCR.
+3. El client s’identifica al web, revisa l’assistent i els permisos i accepta o cancel·la. En renovar els permisos del panell, cal tornar a donar consentiment.
+4. Per comprovar la identitat, demaneu a l’assistent que executi `access__me`. Els noms externs substitueixen la barra per dos guions baixos. Dins dels arguments d’una proposta es mantenen noms com `content/update`.
+5. Per retirar una connexió, obriu `https://web.example/mirasai/oauth/connections` amb el compte del client. Cada compte pot tenir una connexió activa per assistent. Tornar a connectar el mateix assistent en substitueix la sessió quan es bescanvia el codi.
+
+El circuit va de l’assistent al CMS. No necessita el router ni el Mac de l’equip. L’edició segueix el [circuit de propostes](agent-routes.md#editorial-workflow-for-delegated-users). El compilador de YOOtheme Style continua al router local.
+
+## Requisits del servidor
+
+El servidor ha d’enviar la capçalera Authorization al PHP i dirigir aquestes rutes al controlador frontal del CMS, sense memòria cau. No desactiveu les restriccions d’accés a la resta del web. Els serveis remots han de poder arribar a les rutes MCP, de descobriment i de registre, bescanvi i revocació. L’usuari necessita accés al formulari d’autorització i al sistema d’identificació del CMS.
+
+En Apache amb Joomla sense reescriptura, s’han provat aquestes regles al directori arrel. Comproveu la configuració existent abans d’afegir-les. No cal activar la reescriptura global de Joomla.
+
+```apache
+RewriteEngine On
+RewriteRule ^mirasai/mcp$ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteRule ^(mirasai/(mcp|oauth/(authorize|register|token|revoke|connections))|\.well-known/oauth-(protected-resource/mirasai/mcp|authorization-server/mirasai/oauth))$ index.php [L]
+```
+
+Un POST anònim a `/mirasai/mcp` ha de tornar 401 amb `WWW-Authenticate` i l’URL de metadades. L’emissor és `https://web.example/mirasai/oauth`. S’admeten clients públics amb PKCE S256 i identificador de recurs exacte. El registre accepta una única adreça de retorn de la llista següent.
+
+- Claude · `https://claude.ai/api/mcp/auth_callback`
+- ChatGPT · `https://chatgpt.com/connector_platform_oauth_redirect`
+
+El codi caduca en 90 segons i el token d’accés en 15 minuts. L’abast `mirasai offline_access` permet renovar la connexió fins a 30 dies des de l’autorització. Reutilitzar un token de renovació substituït invalida la sessió corresponent. No registreu capçaleres ni cossos amb credencials.
+
+## Límits de la validació
+
+Als dos laboratoris de cPanel s’ha exercitat el protocol per HTTPS amb un client de prova. S’ha interceptat la redirecció abans de sortir del laboratori. Falta comprovar el registre que envia cada producte, el retorn i l’execució des de les interfícies reals de Claude i ChatGPT. Un client que sol·liciti altres adreces de retorn, CIMD o credencials confidencials no es podrà connectar amb aquesta configuració.
+
+Referències de [MCP](https://modelcontextprotocol.io/specification/latest/basic/authorization), [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) i [OpenAI](https://developers.openai.com/plugins/build/auth).

@@ -88,4 +88,23 @@ final class ClientStore
         }
         return $tool !== 'content/update' || ($post->post_type === 'page' && current_user_can('publish_pages'));
     }
+
+    public static function oauthRead(int $id): ?string
+    {
+        global $wpdb;
+        return $wpdb->get_var($wpdb->prepare("SELECT option_value FROM $wpdb->options WHERE option_name=%s", 'mirasai_oauth_'.$id));
+    }
+
+    public static function oauthSave(int $id, ?string $before, string $after): bool
+    {
+        global $wpdb;
+        $name = 'mirasai_oauth_'.$id;
+        if ($before === null) {
+            return $wpdb->insert($wpdb->options,['option_name'=>$name,'option_value'=>$after,'autoload'=>'no']) === 1;
+        }
+        return $wpdb->query($wpdb->prepare(
+            "UPDATE $wpdb->options SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+            $after, $name, $before
+        )) === 1;
+    }
 }
