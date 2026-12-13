@@ -2,7 +2,7 @@
 
 MirasAI is a multi-platform MCP toolkit for controlled AI access to CMS sites.
 
-The latest release is [`0.24.0`](https://github.com/velisnolis/MirasAI/releases/tag/v0.24.0). See the [0.24.0 SEO audits and Search Console reports](docs/releases/0.24.0.md), the [0.23.0 direct OAuth access for Claude and ChatGPT](docs/releases/0.23.0.md), the [0.22.0 client permissions and editorial workflow](docs/releases/0.22.0.md), the [0.21.0 media uploads, menus and custom fields](docs/releases/0.21.0.md), the [0.20.0 Builder transfers, scoped tokens and Joomla menus](docs/releases/0.20.0.md), the [0.19.0 YOOtheme 5.1 element placement, open Builder guidance and `template/read` since](docs/releases/0.19.0.md), the [0.18.3 Joomla source-language fix](docs/releases/0.18.3.md), the [0.18.2 template translation overwrite fix](docs/releases/0.18.2.md), the [0.18.1 ReReplacer tools under elevation](docs/releases/0.18.1.md), the [0.18.0 layout snapshots and restore](docs/releases/0.18.0.md), the [0.17.0 router onboarding, worker pinning and WordPress model introspection](docs/releases/0.17.0.md), the [0.16.0 explicit write destinations, bounded reads and binding diagnostics](docs/releases/0.16.0.md), the [0.15.0 first layout, page status and menu position](docs/releases/0.15.0.md), the [0.14.0 batched Builder writes, path diagnosis and fallback text](docs/releases/0.14.0.md), the [0.13.0 warnings from real sites and row layouts](docs/releases/0.13.0.md), the [0.12.0 site audit, template switching and validation](docs/releases/0.12.0.md), the [0.11.0 verification, template and activity log tools](docs/releases/0.11.0.md), the [0.10.4 post-update checks](docs/releases/0.10.4.md), the [0.10.2 WordPress updater fixes](docs/releases/0.10.2.md) and the [0.10.1 Style fixes](docs/releases/0.10.1.md). See the [0.10.0 migration notes](docs/releases/0.10.0.md) before updating translation callers. MirasAI includes:
+The latest release is [`0.25.0`](https://github.com/velisnolis/MirasAI/releases/tag/v0.25.0). See the [0.25.0 browser review for YOOtheme colors](docs/releases/0.25.0.md), the [0.24.0 SEO audits and Search Console reports](docs/releases/0.24.0.md), the [0.23.0 direct OAuth access for Claude and ChatGPT](docs/releases/0.23.0.md), the [0.22.0 client permissions and editorial workflow](docs/releases/0.22.0.md), the [0.21.0 media uploads, menus and custom fields](docs/releases/0.21.0.md), the [0.20.0 Builder transfers, scoped tokens and Joomla menus](docs/releases/0.20.0.md), the [0.19.0 YOOtheme 5.1 element placement, open Builder guidance and `template/read` since](docs/releases/0.19.0.md), the [0.18.3 Joomla source-language fix](docs/releases/0.18.3.md), the [0.18.2 template translation overwrite fix](docs/releases/0.18.2.md), the [0.18.1 ReReplacer tools under elevation](docs/releases/0.18.1.md), the [0.18.0 layout snapshots and restore](docs/releases/0.18.0.md), the [0.17.0 router onboarding, worker pinning and WordPress model introspection](docs/releases/0.17.0.md), the [0.16.0 explicit write destinations, bounded reads and binding diagnostics](docs/releases/0.16.0.md), the [0.15.0 first layout, page status and menu position](docs/releases/0.15.0.md), the [0.14.0 batched Builder writes, path diagnosis and fallback text](docs/releases/0.14.0.md), the [0.13.0 warnings from real sites and row layouts](docs/releases/0.13.0.md), the [0.12.0 site audit, template switching and validation](docs/releases/0.12.0.md), the [0.11.0 verification, template and activity log tools](docs/releases/0.11.0.md), the [0.10.4 post-update checks](docs/releases/0.10.4.md), the [0.10.2 WordPress updater fixes](docs/releases/0.10.2.md) and the [0.10.1 Style fixes](docs/releases/0.10.1.md). See the [0.10.0 migration notes](docs/releases/0.10.0.md) before updating translation callers. MirasAI includes:
 
 - a production Joomla host package;
 - a WordPress host plugin;
@@ -391,6 +391,12 @@ Element tools include add, update props, move, clone, delete, Dynamic Source pre
 
 ### YOOtheme Styles
 
+Delegated editors and advanced users can [propose selected global colors](docs/browser-style.md)
+with `style/read` and `style/propose`. The client previews and submits the draft
+in a browser. A separate administrator recompiles it and approves publication.
+`style/history` and `style/revert` provide history and reviewed inverse drafts.
+The CMS needs an explicitly saved active style and a working YOOtheme worker.
+
 Both hosts expose:
 
 - `template/style-read`
@@ -411,7 +417,7 @@ boundary for arbitrary untrusted JavaScript.
 Host HTTP endpoints and `mcp2cli` pointed at a CMS URL do **not** compile LESS.
 After install, agents should call `system/diagnose` and follow `playbook`
 (see `docs/agent-routes.md` for what each environment can and cannot do).
-Builder layouts stay on `template/element-*`. Style CSS writes go through
+Builder layouts stay on `template/element-*`. Direct agent Style CSS writes go through
 `mirasai/style-update` on the local router, with `site_id` and a pinned
 `style_worker_sha256`. WordPress writes `theme_mods_{stylesheet}.config`
 (a child theme is not the parent `theme_mods_yootheme` row). A guarded router

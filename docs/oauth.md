@@ -10,18 +10,18 @@ Disponible des de MirasAI 0.23.0 per a WordPress i Joomla instal·lats a l’arr
 4. Per comprovar la identitat, demaneu a l’assistent que executi `access__me`. Els noms externs substitueixen la barra per dos guions baixos. Dins dels arguments d’una proposta es mantenen noms com `content/update`.
 5. Per retirar una connexió, obriu `https://web.example/mirasai/oauth/connections` amb el compte del client. Cada compte pot tenir una connexió activa per assistent. Tornar a connectar el mateix assistent en substitueix la sessió quan es bescanvia el codi.
 
-El circuit va de l’assistent al CMS. No necessita el router ni el Mac de l’equip. L’edició segueix el [circuit de propostes](agent-routes.md#editorial-workflow-for-delegated-users). El compilador de YOOtheme Style continua al router local.
+El circuit va de l’assistent al CMS. No necessita el router ni el Mac de l’equip. L’edició segueix el [circuit de propostes](agent-routes.md#editorial-workflow-for-delegated-users). Per als [colors globals de YOOtheme](browser-style.md), el client i l’administrador compilen al navegador. L’equip conserva el router local per a l’edició completa.
 
 ## Requisits del servidor
 
 El servidor ha d’enviar la capçalera Authorization al PHP i dirigir aquestes rutes al controlador frontal del CMS, sense memòria cau. No desactiveu les restriccions d’accés a la resta del web. Els serveis remots han de poder arribar a les rutes MCP, de descobriment i de registre, bescanvi i revocació. L’usuari necessita accés al formulari d’autorització i al sistema d’identificació del CMS.
 
-En Apache amb Joomla sense reescriptura, s’han provat aquestes regles al directori arrel. Comproveu la configuració existent abans d’afegir-les. No cal activar la reescriptura global de Joomla.
+En Apache amb Joomla sense reescriptura, aquestes regles al directori arrel inclouen la ruta nova de revisió d’estil. Al laboratori es va validar [la revisió per HTTPS](browser-style.md#segona-prova-amb-https-real) amb una regla específica per a `/mirasai/style`. Comproveu la configuració existent abans d’afegir-les. No cal activar la reescriptura global de Joomla.
 
 ```apache
 RewriteEngine On
 RewriteRule ^mirasai/mcp$ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-RewriteRule ^(mirasai/(mcp|oauth/(authorize|register|token|revoke|connections))|\.well-known/oauth-(protected-resource/mirasai/mcp|authorization-server/mirasai/oauth))$ index.php [L]
+RewriteRule ^(mirasai/(mcp|style|oauth/(authorize|register|token|revoke|connections))|\.well-known/oauth-(protected-resource/mirasai/mcp|authorization-server/mirasai/oauth))$ index.php [L]
 ```
 
 Un POST anònim a `/mirasai/mcp` ha de tornar 401 amb `WWW-Authenticate` i l’URL de metadades. L’emissor és `https://web.example/mirasai/oauth`. S’admeten clients públics amb PKCE S256 i identificador de recurs exacte. El registre accepta una única adreça de retorn de la llista següent.

@@ -17,18 +17,19 @@ final class ClientStore
         return Factory::getContainer()->get(DatabaseInterface::class);
     }
 
-    public static function changes(?int $author, ?string $id = null): array
+    public static function changes(?int $author, ?string $id = null, bool $style = false): array
     {
         $db = self::db();
-        $where = $id ? 'profile_key='.$db->quote('mirasai.change.'.$id) : "profile_key LIKE 'mirasai.change.%'";
+        $prefix = $style ? 'mirasai.style.' : 'mirasai.change.';
+        $where = $id ? 'profile_key='.$db->quote($prefix.$id) : 'profile_key LIKE '.$db->quote($prefix.'%');
         if ($author) $where .= ' AND user_id='.$author;
         return $db->setQuery('SELECT profile_value FROM #__user_profiles WHERE '.$where.' ORDER BY ordering DESC,profile_key DESC', 0, 100)->loadColumn();
     }
 
-    public static function persist(array $change, ?string $expected = null): bool
+    public static function persist(array $change, ?string $expected = null, bool $style = false): bool
     {
         $db = self::db();
-        $key = 'mirasai.change.'.$change['change_id'];
+        $key = ($style ? 'mirasai.style.' : 'mirasai.change.').$change['change_id'];
         $value = json_encode($change, JSON_THROW_ON_ERROR);
         if (strlen($value) > 60000) return false;
         if ($expected === null) {
@@ -39,6 +40,16 @@ final class ClientStore
             .' WHERE user_id='.(int)$change['author'].' AND profile_key='.$db->quote($key)
             .' AND BINARY profile_value='.$db->quote($expected))->execute();
         return $db->getAffectedRows() === 1;
+    }
+
+    public static function styleSite(): string
+    {
+        return rtrim(\Joomla\CMS\Uri\Uri::root(), '/');
+    }
+
+    public static function styleRoot(): string
+    {
+        return rtrim(JPATH_ROOT, '/');
     }
 
     public static function reviewer(): int

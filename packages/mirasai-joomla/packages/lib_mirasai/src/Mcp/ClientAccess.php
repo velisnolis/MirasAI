@@ -9,7 +9,8 @@ final class ClientAccess
 {
     public const TARGET = 'article_id';
     private const READ = ['content/read', 'fields/list', 'seo/audit', 'seo/performance', 'seo/queries', 'seo/inspect', 'seo/compare', 'seo/opportunities'];
-    private const EDIT = ['fields/update', 'template/element-list', 'template/element-update-props'];
+    public const STYLE = ['style/read','style/propose','style/history','style/revert'];
+    private const EDIT = [...self::STYLE, 'fields/update', 'template/element-list', 'template/element-update-props'];
     private const ADVANCED = ['template/element-move', 'content/update'];
 
     public static function ceiling(string $role): array
@@ -105,7 +106,19 @@ final class ClientAccess
     public static function issue(int $userId, array $config, array $previous = []): array
     {
         $grant = new self($userId, $config);
-        if ((!$config['ids'] && !$config['categories']) ||
+        if (array_intersect(self::STYLE, $config['tools'])) {
+            $vars = $config['style_vars'] ?? [];
+            if (!$grant->permits('style/read') || !$vars || count($vars)>20 ||
+                ($grant->permits('style/revert') && (!$grant->permits('style/propose') || !$grant->permits('style/history')))) {
+                throw new \InvalidArgumentException('Cal lectura d’estil i entre 1 i 20 colors. Per revertir calen propostes i historial.');
+            }
+            foreach ($vars as $name) {
+                if (!preg_match('/^@global-(?:(?:primary|secondary|muted|emphasis|link|link-hover|success|warning|danger|inverse)-)?(?:color|background|border)$/D',$name)) {
+                    throw new \InvalidArgumentException('Variable de color global no admesa.');
+                }
+            }
+        }
+        if ((array_diff($config['tools'], self::STYLE) && !$config['ids'] && !$config['categories']) ||
             (!$config['fields'] && ($grant->permits('fields/list') || $grant->permits('fields/update')))) {
             throw new \InvalidArgumentException('Choose content and, for field tools, explicit fields.');
         }
