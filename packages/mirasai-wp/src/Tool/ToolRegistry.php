@@ -25,6 +25,9 @@ class ToolRegistry
         $registry->register(new ContentUpdateTool());
         $registry->register(new ContentCheckLinksTool());
         $registry->register(new ContentAuditMultilingualTool());
+        foreach (array_keys(SeoTool::REPORTS) as $report) {
+            $registry->register(new SeoTool($report));
+        }
         $registry->register(new SitePublicFetchTool());
         $registry->register(new SiteCachePurgeTool());
         $registry->register(new SitePostTypesTool());

@@ -7,6 +7,12 @@ namespace Mirasai\Library\Mcp;
 final class ClientPanel
 {
     private const LABELS = [
+        'seo/audit'=>'Auditoria SEO pública',
+        'seo/performance'=>'Rendiment de Google',
+        'seo/queries'=>'Consultes de cerca',
+        'seo/inspect'=>'Indexació a Google',
+        'seo/compare'=>'Comparació de períodes',
+        'seo/opportunities'=>'Oportunitats SEO',
         'content/read'=>'Llegir contingut',
         'fields/list'=>'Consultar els camps seleccionats',
         'fields/update'=>'Modificar els camps seleccionats',

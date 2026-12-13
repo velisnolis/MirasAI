@@ -75,6 +75,22 @@ class SitePublicFetchTool extends AbstractTool
             return $expect;
         }
 
+        $cacheBust = ($arguments['cache_bust'] ?? false) === true;
+        $fetched = $this->fetchPage((string) ($arguments['url'] ?? ''), $cacheBust);
+
+        if (isset($fetched['error'])) {
+            return $fetched;
+        }
+
+        $headers = $fetched['headers'];
+        $analysis = PublicPageInspector::analyze($fetched['body'], $headers, $expect);
+        unset($fetched['body'], $fetched['headers']);
+
+        return $fetched + ['cache_bust' => $cacheBust] + $analysis;
+    }
+
+    public function fetchPage(string $url, bool $cacheBust = false): array
+    {
         if ($this->siteUrl !== null) {
             $siteUrl = $this->siteUrl;
         } else {
@@ -92,8 +108,6 @@ class SitePublicFetchTool extends AbstractTool
             $this->pinnedAddress = $target['pin'];
         }
 
-        $url = (string) ($arguments['url'] ?? '');
-        $cacheBust = ($arguments['cache_bust'] ?? false) === true;
 
         if ($cacheBust) {
             $resolved = PublicPageInspector::resolveUrl($url, $siteUrl);
@@ -105,17 +119,7 @@ class SitePublicFetchTool extends AbstractTool
             $url = $resolved['url'] . (str_contains($resolved['url'], '?') ? '&' : '?') . 'mirasai_nocache=' . bin2hex(random_bytes(4));
         }
 
-        $fetched = PublicPageInspector::fetch($url, $siteUrl, $this->fetcher ?? [$this, 'request']);
-
-        if (isset($fetched['error'])) {
-            return $fetched;
-        }
-
-        $headers = $fetched['headers'];
-        $analysis = PublicPageInspector::analyze($fetched['body'], $headers, $expect);
-        unset($fetched['body'], $fetched['headers']);
-
-        return $fetched + ['cache_bust' => $cacheBust] + $analysis;
+        return PublicPageInspector::fetch($url, $siteUrl, $this->fetcher ?? [$this, 'request']);
     }
 
     /**

@@ -101,7 +101,7 @@ final class ClientStore
         }
         $asset = 'com_content.article.' . $id;
         $edit = $user->authorise('core.edit', $asset);
-        if (in_array($tool, ['content/read','fields/list'], true)) {
+        if (str_starts_with($tool, 'seo/') || in_array($tool, ['content/read','fields/list'], true)) {
             return $edit || (int) $article->state === 1;
         }
         return $edit && ($tool !== 'content/update' || $user->authorise('core.edit.state', $asset));

@@ -8,7 +8,7 @@ namespace Mirasai\WordPress\Mcp;
 final class ClientAccess
 {
     public const TARGET = 'post_id';
-    private const READ = ['content/read', 'fields/list'];
+    private const READ = ['content/read', 'fields/list', 'seo/audit', 'seo/performance', 'seo/queries', 'seo/inspect', 'seo/compare', 'seo/opportunities'];
     private const EDIT = ['fields/update', 'template/element-list', 'template/element-update-props'];
     private const ADVANCED = ['template/element-move', 'content/update'];
 
@@ -48,7 +48,7 @@ final class ClientAccess
         ])) {
             return null;
         }
-        $key = str_starts_with($tool, 'content/') ? 'id' : self::TARGET;
+        $key = str_starts_with($tool, 'content/') || str_starts_with($tool, 'seo/') ? 'id' : self::TARGET;
         $id = $args[$key] ?? null;
         if ($tool === 'fields/update' && !in_array($args['field'] ?? null, $this->policy['fields'], true)) {
             return null;

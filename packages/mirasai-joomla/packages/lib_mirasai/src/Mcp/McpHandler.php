@@ -179,6 +179,11 @@ class McpHandler
         }
         if ($profile instanceof ClientAccess) {
             foreach ($tools as &$item) {
+                if (str_starts_with($item['name'], 'seo/')) {
+                    $item['inputSchema']['required'] = ['id'];
+                    unset($item['inputSchema']['properties']['overlap']);
+                    $item['description'] = 'One authorized content ID only. ' . $item['description'];
+                }
                 if (isset($item['inputSchema']['properties']['dry_run'])) {
                     $item['description'] = 'Preview only. Use changes/create to save a proposal. ' . $item['description'];
                     $item['inputSchema']['properties']['dry_run'] = ['type'=>'boolean','const'=>true];

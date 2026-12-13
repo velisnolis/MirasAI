@@ -153,6 +153,9 @@ class ToolRegistry
         $registry->registerLazy('db/schema',                   DbSchemaTool::class, 'core', self::CORE_TOOL_METADATA['db/schema']);
         $registry->registerLazy('elevation/status',            ElevationStatusTool::class, 'core', self::CORE_TOOL_METADATA['elevation/status']);
 
+        foreach (array_keys(SeoTool::REPORTS) as $report) {
+            $registry->register(new SeoTool($report));
+        }
         // Discover and register tools from plugins.
         // Plugin tools go through ToolProviderInterface::createTool() which is
         // already a factory; they arrive as live instances and are stored as-is.
