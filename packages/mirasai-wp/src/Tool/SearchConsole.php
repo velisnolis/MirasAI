@@ -6,10 +6,10 @@ namespace Mirasai\WordPress\Tool;
 /** The property and transport belong to this installation, never to the MCP arguments. */
 final class SearchConsole
 {
-    public function __construct(private string $property, private \Closure $send) {}
+    public function __construct(private string $property, private \Closure $send, private bool $managed = false) {}
 
     /** Per-site credentials live outside the web root and never enter tool schemas or results. */
-    public static function configured(string $site, ?\Closure $post = null): ?self
+    public static function privateFile(): ?string
     {
         $path = defined('MIRASAI_GSC_FILE') ? constant('MIRASAI_GSC_FILE') : getenv('MIRASAI_GSC_FILE');
         if (!is_string($path) || !str_starts_with($path,'/') || !is_readable($path) || !is_file($path)
@@ -17,12 +17,34 @@ final class SearchConsole
         $webRoot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath($_SERVER['DOCUMENT_ROOT']) : false;
         $real = realpath($path);
         if (!$real || ($webRoot && str_starts_with($real, rtrim($webRoot,'/').'/'))) return null;
+        return $real;
+    }
+
+    public static function configured(string $site, ?\Closure $post = null): ?self
+    {
+        $path = self::privateFile();
+        if (!$path) return null;
         $config = json_decode((string) file_get_contents($path),true);
+        if (!is_array($config)) return null;
+        return self::fromConfig($site,$config,$post);
+    }
+
+    public static function fromConfig(string $site, array $config, ?\Closure $post = null): ?self
+    {
+        if (($config['site'] ?? '') !== rtrim($site,'/').'/') return null;
+        $post ??= \Closure::fromCallable([self::class,'post']);
+        if (isset($config['endpoint'])) {
+            if (!is_string($config['endpoint']) || !preg_match('~^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9._/-]*$~D',$config['endpoint'])
+                || !is_string($config['key'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D',$config['key'])) return null;
+            return new self($config['site'],static function($name,$site,$url,$args) use ($config,$post) {
+                unset($args['id']);
+                return $post($config['endpoint'],json_encode(compact('site','name','url','args'),JSON_THROW_ON_ERROR),
+                    ['Content-Type: application/json','Authorization: Bearer '.$config['key']]);
+            },true);
+        }
         foreach (['property','client_id','client_secret','refresh_token'] as $k) {
             if (!is_string($config[$k] ?? null) || $config[$k] === '') return null;
         }
-        if (($config['site'] ?? '') !== rtrim($site,'/').'/') return null;
-        $post ??= \Closure::fromCallable([self::class,'post']);
         $token = null;
         return new self($config['property'], static function($url,$body) use ($config,&$token,$post) {
             if (!$token) {
@@ -43,7 +65,7 @@ final class SearchConsole
         });
     }
 
-    private static function post(string $url, string $body, array $headers): array
+    public static function post(string $url, string $body, array $headers): array
     {
         $ch = curl_init($url);
         curl_setopt_array($ch,[CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,
@@ -69,6 +91,7 @@ final class SearchConsole
             || ($url !== null && !str_starts_with($url,$site))) {
             return ['error'=>'Property does not match this site.', 'code'=>'property_mismatch'];
         }
+        if ($this->managed) return ($this->send)($name,$site,$url,$args);
         if ($name === 'inspect') {
             $result = ($this->send)('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',
                 ['inspectionUrl'=>$url,'siteUrl'=>$this->property]);

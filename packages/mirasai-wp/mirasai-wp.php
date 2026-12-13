@@ -51,6 +51,7 @@ require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/ContentAuditMultilingualTool.php
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/PublicPageInspector.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SitePublicFetchTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SearchConsole.php';
+require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SearchConsolePanel.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SeoTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SiteCachePurgeTool.php';
 require_once MIRASAI_WP_PLUGIN_DIR . '/src/Tool/SitePostTypesTool.php';

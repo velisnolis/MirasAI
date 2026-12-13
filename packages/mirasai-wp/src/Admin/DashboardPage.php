@@ -36,10 +36,26 @@ class DashboardPage
         );
     }
 
+    private static function googlePanel(): \Mirasai\WordPress\Tool\SearchConsolePanel
+    {
+        return new \Mirasai\WordPress\Tool\SearchConsolePanel(home_url('/'),
+            self::pageUrl().'&mirasai_google=1',wp_get_session_token());
+    }
+
     public static function handleActions(): void
     {
         if (!current_user_can('manage_options')) {
             return;
+        }
+
+        if (($_GET['page'] ?? '')===self::MENU_SLUG && (isset($_POST['gsc_action']) || isset($_GET['mirasai_google']))) {
+            if (isset($_POST['gsc_action'])) check_admin_referer('mirasai_google');
+            $target = self::googlePanel()->redirect(wp_unslash($_GET),wp_unslash($_POST));
+            if ($target) {
+                header('Referrer-Policy: no-referrer');
+                wp_redirect($target,303);
+                exit;
+            }
         }
 
         if (($_POST['mirasai_create_app_password'] ?? null) !== null) {
@@ -240,6 +256,7 @@ class DashboardPage
 
             <?php
             require_once __DIR__ . '/../Mcp/ClientPanel.php';
+            self::googlePanel()->render(wp_nonce_field('mirasai_google','_wpnonce',false,false));
             $submission = null;
             if (isset($_POST['access'])) {
                 check_admin_referer('mirasai_access');

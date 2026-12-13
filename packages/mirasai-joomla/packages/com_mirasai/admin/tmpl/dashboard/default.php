@@ -454,6 +454,7 @@ $coreOnboardingDetail = empty($coreMissingItems)
 
 <?php
 if (\Joomla\CMS\Factory::getApplication()->getIdentity()->authorise('core.admin')) {
+    $this->googlePanel?->render(\Joomla\CMS\HTML\HTMLHelper::_('form.token'));
     $submission = isset($_POST['access']) && \Joomla\CMS\Session\Session::checkToken('post') ? $_POST['access'] : null;
     \Mirasai\Library\Mcp\ClientPanel::render(\Joomla\CMS\HTML\HTMLHelper::_('form.token'), $submission);
 }

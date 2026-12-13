@@ -18,7 +18,40 @@ Al panell de MirasAI, seleccioneu explícitament les eines del client i els cont
 
 `seo/audit` funciona sense Google. Llegeix l’HTML anònim amb les proteccions de `site/public-fetch`. Si hi ha redirecció informa de la incidència sense atribuir la pàgina final a l’ID original. Requereix DOM i mbstring. No executa JavaScript ni visita els enllaços de la pàgina.
 
-## Configurar Google per a un web
+## Connexió pròpia des del panell
+
+L’operador prepara un client OAuth **web** dedicat al lloc, amb Search Console API habilitada i la pantalla de consentiment configurada. Cal PHP amb cURL i un origen HTTPS a l’arrel. Definiu `MIRASAI_GSC_FILE` com a constant o variable d’entorn amb una ruta absoluta fora de qualsevol directori públic. El directori ha de ser privat (0700) i escrivible per l’usuari del CMS. El fitxer (0600) ha de contenir les dades del client OAuth web.
+
+```json
+{"site":"https://example.org/","client_id":"CLIENT_WEB","client_secret":"SECRET_WEB"}
+```
+
+Registreu a Google Cloud l’URL de retorn exacta que mostra MirasAI. WordPress fa servir `wp-admin/admin.php?page=mirasai&mirasai_google=1` i Joomla, `administrator/index.php?option=com_mirasai&mirasai_google=1`. Eviteu registrar paràmetres de retorn als logs. No compartiu secrets OAuth entre instal·lacions.
+
+Un administrador amb `manage_options` o `core.admin` tria el prefix exacte o la propietat de domini al panell i prem **Connecta amb Google**. Google demana accés de lectura a totes les propietats visibles del compte. És preferible un compte que només en vegi una. El retorn caduca en deu minuts i queda vinculat a la sessió. MirasAI comprova que pot renovar el permís i consultar la propietat abans de desar la connexió. **Desconnecta del web** elimina el permís local. Per retirar el consentiment a Google, revoqueu també l’aplicació al compte.
+
+## Connexió gestionada per Miras
+
+El web conserva únicament la seva clau i l’URL HTTPS del servei. Prepareu el mateix fitxer privat amb aquest format.
+
+```json
+{"site":"https://example.org/","endpoint":"https://seo.example.net/","key":"CLAU_ALEATORIA_DE_64_HEXADECIMALS"}
+```
+
+El servei s’instal·la per separat en un compte aïllat. Manteniu l’estructura del repositori per a `services/search-console/` i `packages/mirasai-wp/src/Tool/SearchConsole.php`. Exposeu únicament `services/search-console/public/` per HTTPS, passeu la capçalera Authorization a PHP, limiteu la freqüència i la mida de petició a 16 KiB, desactiveu els errors en pantalla i eviteu registrar credencials o cossos. Configureu el seu propi `MIRASAI_GSC_FILE` privat, fora de l’arrel pública i de només lectura per al servei.
+
+```json
+{
+  "google":{"client_id":"CLIENT_CENTRAL","client_secret":"SECRET_CENTRAL","refresh_token":"PERMIS_DE_LECTURA"},
+  "sites":{"SHA256_DE_LA_CLAU":{"site":"https://example.org/","property":"sc-domain:example.org"}}
+}
+```
+
+Per obtenir les dades de Google del servei, seguiu el procediment d’escriptori següent amb un compte de gestió autoritzat i conserveu els tres camps de Google exclusivament al servei. Genereu una clau diferent amb `bin2hex(random_bytes(32))` per web. Al registre central, indexeu cada entrada per `hash('sha256', $key)` sobre el text hexadecimal, sense salt de línia. Transferiu la clau per un canal privat. Elimineu l’entrada per revocar el web. Si canvieu la clau, retireu també l’anterior.
+
+El servei accepta només informes coneguts i reconstrueix la consulta a partir de la propietat assignada. La clau permet consultar tot l’origen assignat. El CMS aplica els permisos individuals i resol els ID abans de demanar cada informe. No lliureu la clau als assistents. Comproveu `seo/performance` amb un ID publicat i la denegació d’un altre origen abans de donar accés.
+
+## Connexió manual amb un client d’escriptori
 
 L’autorització de Google és independent de l’[accés OAuth del client a MirasAI](oauth.md). El servidor del web necessita PHP amb cURL i HTTPS a l’arrel del domini. L’operador pot preparar la connexió des d’un ordinador amb Node 20 o posterior.
 
