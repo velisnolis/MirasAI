@@ -67,8 +67,25 @@ class HtmlView extends BaseHtmlView
 
     private const EXPECTED_CORE_EXTENSION_COUNT = 4;
 
+    protected ?\Mirasai\Library\Tool\SearchConsolePanel $googlePanel = null;
+
     public function display($tpl = null): void
     {
+        $app = Factory::getApplication();
+        if ($app->getIdentity()->authorise('core.admin')) {
+            $this->googlePanel = new \Mirasai\Library\Tool\SearchConsolePanel(
+                \Joomla\CMS\Uri\Uri::root(), \Joomla\CMS\Uri\Uri::base().'index.php?option=com_mirasai&mirasai_google=1',
+                $app->getSession()->getId()
+            );
+            if (isset($_GET['mirasai_google']) || (isset($_POST['gsc_action']) && \Joomla\CMS\Session\Session::checkToken('post'))) {
+                $target = $this->googlePanel->redirect($_GET,$_POST);
+                if ($target) {
+                    header('Referrer-Policy: no-referrer');
+                    $app->redirect($target,303);
+                    return;
+                }
+            }
+        }
         $this->mirasaiVersion = Mirasai::VERSION;
         $this->mcpEndpoint = rtrim(\Joomla\CMS\Uri\Uri::root(), '/') . '/api/v1/mirasai/mcp';
         $this->systemInfo = $this->getSystemInfo();

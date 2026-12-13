@@ -80,7 +80,7 @@ final class ClientStore
         if (is_wp_error($cats) || !$grant->includes($id, $cats)) {
             return false;
         }
-        if (in_array($tool, ['content/read','fields/list'], true)) {
+        if (str_starts_with($tool, 'seo/') || in_array($tool, ['content/read','fields/list'], true)) {
             return true;
         }
         if (!current_user_can('edit_post', $id)) {
