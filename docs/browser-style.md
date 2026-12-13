@@ -20,8 +20,24 @@ El client pot proposar canvis de color que afecten tot el web. Sempre els ha de 
 
 ## Validació del 13 de desembre de 2026
 
-Es van fer servir còpies privades dels dos laboratoris de cPanel, taules temporals i Fuse com a estil explícit. Chromium va carregar la pàgina de revisió i el worker a través d’un adaptador de proves en memòria. El gestor MCP i els escriptors PHP reals es van executar dins de CageFS. La prova no va passar pel login HTTP, les regles d’Apache, el tallafoc ni el panell d’administració.
+A la primera prova es van fer servir còpies privades dels dos laboratoris de cPanel, taules temporals i Fuse com a estil explícit. Chromium va carregar la pàgina de revisió i el worker a través d’un adaptador de proves en memòria. El gestor MCP i els escriptors PHP reals es van executar dins de CageFS. La prova no va passar pel login HTTP, les regles d’Apache, el tallafoc ni el panell d’administració.
 
 WordPress amb YOOtheme 5.1.0-beta.2 i Joomla amb el paquet arxivat 5.0.57 van mostrar el color proposat #1267ab i el color heretat #303033 en revertir. Es van validar la reobertura, la publicació, la relectura, l’historial, els conflictes i el bloqueig de CSS manipulat, revisions repetides i accessos revocats. La beta 5.1.0-beta.1 de Joomla va bloquejar la confirmació perquè manca `dialog.less`. Vegeu la [comparació amb el router](../spikes/style-browser/README.md).
+
+### Segona prova amb HTTPS real
+
+Es van construir els dos ZIP des de `ce348ca`, encara amb la versió 0.24.0 al manifest, i se’n va comprovar la suma SHA-256 al servidor. Els dominis de laboratori van servir còpies temporals del CMS amb taules separades i Fuse actiu. Chromium va connectar per HTTPS des de la IP admesa mitjançant un túnel SSH. Es van mantenir les restriccions d’IP i el tallafoc. La prova no cobreix l’accés des d’una IP externa ni la instal·lació pel canal d’actualitzacions.
+
+En tots dos CMS es van crear permisos des del panell, es va fer una proposta per MCP amb credencial individual i es va obrir l’enllaç en una sessió de client independent. Després d’iniciar sessió, el navegador va tornar a la proposta i va descarregar el worker del domini. L’administrador va obrir la revisió des del panell. A Joomla va caldre iniciar sessió també a la part pública. Es van publicar i revertir els colors dues vegades per plataforma.
+
+| CMS i YOOtheme | POST de publicació | CSS sol·licitat per la portada | Resultat |
+|---|---:|---|---|
+| WordPress amb YOOtheme 5.1.0-beta.2 | 639.162 bytes | `theme.1.css` | HTTP 200 |
+| Joomla amb YOOtheme 5.0.57 | 947.195 bytes | `theme.13.css` | HTTP 200 |
+| Joomla amb YOOtheme 5.1.0-beta.1 | Cap | No aplicable | Falta `dialog.less` i el botó queda ocult |
+
+La confirmació del client ocupava 255 bytes. Després de publicar, la resposta CSS de la portada i la variant RTL contenien `#1267ab`. Després de revertir, el color havia desaparegut i la relectura de les variables coincidia amb l’estat inicial. L’historial identificava l’autor i el revisor. El servidor va tornar HTTP 409 en intentar publicar com a client, presentar un testimoni de sessió invàlid, obrir una proposta desfasada o recuperar una proposta després de revocar l’accés.
+
+Es van restaurar els directoris originals i es van comprovar les empremtes dels CSS i dels fitxers `.htaccess`. Les portades tornaven HTTP 200 des de la IP admesa i 403 des de fora. No es van provar les connexions OAuth dels assistents en aquesta passada.
 
 Les proves de contracte s’executen amb `php docker/test-browser-style.php` i formen part de `npm test`.
