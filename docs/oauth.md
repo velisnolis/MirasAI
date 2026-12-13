@@ -1,6 +1,6 @@
 # Accés dels clients amb OAuth
 
-Implementació en proves per a WordPress i Joomla instal·lats a l’arrel d’un domini HTTPS. No forma part de la versió publicada 0.22.0.
+Disponible des de MirasAI 0.23.0 per a WordPress i Joomla instal·lats a l’arrel d’un domini HTTPS.
 
 ## Connexió
 
@@ -35,7 +35,14 @@ El codi caduca en 90 segons i el token d’accés en 15 minuts. L’abast `miras
 
 El 13 de desembre de 2026, Claude i ChatGPT han connectat amb WordPress i Joomla als dos laboratoris de cPanel. Des de xats nous, tots dos han executat `access__me` i han obtingut la identitat i el perfil de consulta correctes a cada web. Aquesta prova no cobreix l’edició ni la renovació des dels assistents reals.
 
-Claude ha fet el registre dinàmic als dos webs. ChatGPT ha completat el registre dinàmic amb Joomla. A WordPress s’han observat respostes HTTP 429 a les metadades de l’emissor abans que la petició de registre arribés a MirasAI. En aquest cas s’ha registrat el client públic per separat i s’ha introduït l’identificador a la configuració avançada de ChatGPT, amb autenticació de client `none` i PKCE. No introduïu la credencial manual del CMS en aquest camp.
+Claude i ChatGPT han completat el registre dinàmic als dos webs. Al WordPress de laboratori, Imunify Security 4.2.0 amb el perfil `balanced` limitava les peticions de descoberta de ChatGPT (HTTP 429). En repetir la prova amb una excepció temporal per als dos camins públics de metadades, les tres rondes de descoberta han retornat HTTP 200 i el registre ha retornat HTTP 201 sense introduir cap identificador manualment.
+
+- `/.well-known/oauth-protected-resource/mirasai/mcp`
+- `/.well-known/oauth-authorization-server/mirasai/oauth`
+
+Imunify aplica aquestes excepcions també als subcamins. MirasAI no les configura automàticament. Al laboratori s’han retirat després de la prova. Les rutes MCP, de registre, d’autorització, de token i de revocació han continuat protegides per Imunify.
+
+També s’ha provat el registre previ del client públic amb l’identificador a la configuració avançada de ChatGPT, autenticació de client `none` i PKCE. No introduïu la credencial manual del CMS en aquest camp.
 
 Si el registre automàtic falla, comproveu les respostes de les rutes de descobriment abans de canviar la configuració del servidor. Un client que sol·liciti altres adreces de retorn, CIMD o credencials confidencials no es podrà connectar amb aquesta configuració.
 
