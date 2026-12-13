@@ -6,10 +6,10 @@
     <element>pkg_mirasai</element>
     <type>package</type>
     <client>site</client>
-    <version>0.22.0</version>
-    <infourl title="MirasAI">https://github.com/velisnolis/MirasAI/releases/tag/v0.22.0</infourl>
+    <version>0.23.0</version>
+    <infourl title="MirasAI">https://github.com/velisnolis/MirasAI/releases/tag/v0.23.0</infourl>
     <downloads>
-      <downloadurl type="full" format="zip">https://github.com/velisnolis/MirasAI/releases/download/v0.22.0/pkg_mirasai-0.22.0.zip</downloadurl>
+      <downloadurl type="full" format="zip">https://github.com/velisnolis/MirasAI/releases/download/v0.23.0/pkg_mirasai-0.23.0.zip</downloadurl>
     </downloads>
     <tags>
       <tag>stable</tag>
@@ -17,6 +17,6 @@
     <maintainer>Alex Miras</maintainer>
     <maintainerurl>https://miras.pro</maintainerurl>
     <targetplatform name="joomla" version="[56]\.[0-9]+"/>
-    <sha256>3a701061bd7338ccdb7805217491377f67076c064c926325827ff8549bdb4f9a</sha256>
+    <sha256>ae4fd92c3d2a8b5e9af895bb012cda5ec5f1e78f5f6fcd86f3b896ba615ba2d9</sha256>
   </update>
 </updates>
