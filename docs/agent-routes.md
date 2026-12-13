@@ -130,6 +130,8 @@ Send the original token over HTTPS in `X-Joomla-Token` on Joomla's MirasAI plugi
 
 ## Delegated client accounts
 
+For the direct OAuth access, see [OAuth setup and compatibility limits](oauth.md). The following instructions cover manual credentials.
+
 An administrator opens **Accessos i permisos de clients** in MirasAI on the target site. Choose an active CMS user, a role and the individual tools. Give the client only the credential displayed on creation or rotation. The CMS stores a digest. Editing rights keeps the credential and invalidates pending previews. Rotation replaces the credential and revocation removes the grant. Disable or revoke access when a user leaves.
 
 | Role ceiling | Additional tools available for selection |

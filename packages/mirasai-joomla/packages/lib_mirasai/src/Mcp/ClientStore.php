@@ -106,4 +106,21 @@ final class ClientStore
         }
         return $edit && ($tool !== 'content/update' || $user->authorise('core.edit.state', $asset));
     }
+
+    public static function oauthRead(int $id): ?string
+    {
+        return self::db()->setQuery("SELECT profile_value FROM #__user_profiles WHERE profile_key='mirasai.oauth' AND user_id=".$id)->loadResult();
+    }
+
+    public static function oauthSave(int $id, ?string $before, string $after): bool
+    {
+        $db = self::db();
+        if ($before === null) {
+            $row = (object) ['user_id'=>$id,'profile_key'=>'mirasai.oauth','profile_value'=>$after,'ordering'=>1];
+            return $db->insertObject('#__user_profiles',$row);
+        }
+        $db->setQuery('UPDATE #__user_profiles SET profile_value='.$db->quote($after)
+            ." WHERE profile_key='mirasai.oauth' AND user_id=".$id.' AND BINARY profile_value='.$db->quote($before))->execute();
+        return $db->getAffectedRows() === 1;
+    }
 }

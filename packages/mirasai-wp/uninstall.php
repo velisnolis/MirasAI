@@ -19,6 +19,7 @@ function mirasai_uninstall_site(): void
 {
     global $wpdb;
     $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $wpdb->esc_like('mirasai_change_').'%'));
+    $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $wpdb->esc_like('mirasai_oauth_').'%'));
     foreach (\Mirasai\WordPress\Mcp\ClientStore::ids() as $id) {
         \Mirasai\WordPress\Mcp\ClientStore::save($id, []);
     }

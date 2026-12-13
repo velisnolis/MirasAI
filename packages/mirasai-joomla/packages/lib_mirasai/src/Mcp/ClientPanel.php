@@ -71,6 +71,10 @@ final class ClientPanel
             }
         </style>';
         echo '<section class="mirasai-access" style="margin:18px 0;padding:16px;background:var(--body-bg,#fff);border:1px solid #adb5bd;border-radius:6px"><details' . ($data !== null ? ' open' : '') . '><summary style="cursor:pointer;font-weight:600">Accessos i permisos de clients</summary>';
+        $base = \Joomla\CMS\Uri\Uri::root();
+        echo '<p>Per connectar un assistent amb OAuth, comparteix només aquesta URL amb el client.</p>';
+        echo '<code>'.$esc(rtrim($base,'/').'/mirasai/mcp').'</code>';
+        echo '<p>El client pot revisar i retirar els accessos a <a href="'.$esc(rtrim($base,'/').'/mirasai/oauth/connections').'">Assistents connectats</a>. Si canvies els permisos, haurà de tornar a autoritzar l’assistent.</p>';
         if ($data !== null) {
             try {
                 $token = self::submit($data);
