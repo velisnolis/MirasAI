@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+
+namespace Mirasai\WordPress\Mcp;
+
+final class ClientStore
+{
+    private const PREFIX = 'mirasai_access_';
+
+    // Read through SQL so a competing request cannot rely on stale option caches.
+    public static function changes(?int $author, ?string $id = null): array
+    {
+        global $wpdb;
+        $key = 'mirasai_change_';
+        $where = $id ? $wpdb->prepare('option_name = %s', $key.$id)
+            : $wpdb->prepare('option_name LIKE %s', $wpdb->esc_like($key . ($author ? $author.'-' : '')).'%');
+        return $wpdb->get_col("SELECT option_value FROM $wpdb->options WHERE $where ORDER BY option_id DESC LIMIT 100");
+    }
+
+    public static function persist(array $change, ?string $expected = null): bool
+    {
+        global $wpdb;
+        $name = 'mirasai_change_'.$change['change_id'];
+        $value = json_encode($change, JSON_THROW_ON_ERROR);
+        if (strlen($value) > 60000) return false;
+        if ($expected === null) {
+            return $wpdb->insert($wpdb->options, ['option_name'=>$name,'option_value'=>$value,'autoload'=>'no']) === 1;
+        }
+        return $wpdb->query($wpdb->prepare(
+            "UPDATE $wpdb->options SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+            $value, $name, $expected
+        )) === 1;
+    }
+
+    public static function reviewer(): int
+    {
+        return function_exists('current_user_can') && current_user_can('manage_options') ? get_current_user_id() : 0;
+    }
+
+    public static function read(int $id): array
+    {
+        return get_option(self::PREFIX . $id, []);
+    }
+
+    public static function ids(): array
+    {
+        global $wpdb;
+        $names = $wpdb->get_col($wpdb->prepare("SELECT option_name FROM $wpdb->options WHERE option_name LIKE %s", $wpdb->esc_like(self::PREFIX) . '%'));
+        return array_map(static fn($key) => (int) substr($key, strlen(self::PREFIX)), $names);
+    }
+
+    public static function save(int $id, array $policy): void
+    {
+        if ($policy) {
+            update_option(self::PREFIX . $id, $policy, false);
+        } else {
+            delete_option(self::PREFIX . $id);
+        }
+        if (self::read($id) !== $policy) {
+            throw new \RuntimeException('Access not saved.');
+        }
+    }
+
+    public static function user(int $id): ?\WP_User
+    {
+        $user = get_userdata($id);
+        return $user && !$user->user_status && !$user->spam && !$user->deleted
+            && is_user_member_of_blog($id) && user_can($user, 'read') ? $user : null;
+    }
+
+    public static function allows(ClientAccess $grant, int $id, string $tool): bool
+    {
+        $post = get_post($id);
+        if (!$post || get_current_user_id() !== $grant->userId || !in_array($post->post_type, ['page','post'], true)
+            || !in_array($post->post_status, ['draft','pending','publish','private'], true)
+            || !current_user_can('read_post', $id) || ($post->post_password !== '' && !current_user_can('edit_post', $id))) {
+            return false;
+        }
+        $cats = wp_get_post_categories($id);
+        if (is_wp_error($cats) || !$grant->includes($id, $cats)) {
+            return false;
+        }
+        if (in_array($tool, ['content/read','fields/list'], true)) {
+            return true;
+        }
+        if (!current_user_can('edit_post', $id)) {
+            return false;
+        }
+        return $tool !== 'content/update' || ($post->post_type === 'page' && current_user_can('publish_pages'));
+    }
+}

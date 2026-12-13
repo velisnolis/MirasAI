@@ -8,6 +8,8 @@ use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Event\SubscriberInterface;
+use Mirasai\Library\Mcp\ClientAccess;
+use Mirasai\Library\Mcp\ClientStore;
 use Mirasai\Library\Mcp\JoomlaApiTokenAuthenticator;
 use Mirasai\Library\Mcp\McpActionLog;
 use Mirasai\Library\Mcp\McpHandler;
@@ -62,8 +64,16 @@ final class MirasaiSystem extends CMSPlugin implements SubscriberInterface
         }
 
         // Validate token
-        $profile = ToolAccess::profile($token);
-        $user = $profile === null ? $this->authenticateToken($token) : null;
+        if (str_starts_with($token, 'mcl1.')) {
+            $profile = ClientAccess::authenticate($token);
+            $user = $profile ? ClientStore::user($profile->userId) : null;
+            if (!$user) {
+                $profile = null;
+            }
+        } else {
+            $profile = ToolAccess::profile($token);
+            $user = $profile === null ? $this->authenticateToken($token) : null;
+        }
 
         if (!$user && $profile === null) {
             $this->sendJson(['error' => 'Invalid API token'], 401);
@@ -86,7 +96,7 @@ final class MirasaiSystem extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    private function handleJsonRpc(?string $profile, ?\Joomla\CMS\User\User $user): void
+    private function handleJsonRpc(string|ClientAccess|null $profile, ?\Joomla\CMS\User\User $user): void
     {
         $input = file_get_contents('php://input');
         $request = json_decode($input ?: '', true);
@@ -101,7 +111,7 @@ final class MirasaiSystem extends CMSPlugin implements SubscriberInterface
             return;
         }
 
-        if ($user && in_array($request['params']['name'] ?? '', ['fields/list', 'fields/update'], true)) {
+        if ($user && ($profile instanceof ClientAccess || ($request['method'] ?? '') === 'tools/list' || in_array($request['params']['name'] ?? '', ['fields/list', 'fields/update', 'access/me', 'changes/history', 'changes/preview', 'changes/approve'], true))) {
             $this->getApplication()->loadIdentity($user);
         }
         $handler = $this->buildHandler();

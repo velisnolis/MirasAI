@@ -81,6 +81,8 @@ require_once JPATH_LIBRARIES . '/mirasai/src/Tool/ElevationStatusTool.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/JoomlaApiTokenAuthenticator.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/PreviewToken.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/ToolAccess.php';
+require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/ClientAccess.php';
+require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/ClientStore.php';
 require_once JPATH_LIBRARIES . '/mirasai/src/Mcp/McpHandler.php';
 
 // Plugin autoloading: each provider.php bootstraps its own classes
@@ -92,6 +94,8 @@ foreach (glob(JPATH_PLUGINS . '/mirasai/*/provider.php') ?: [] as $providerFile)
     }
 }
 
+use Mirasai\Library\Mcp\ClientAccess;
+use Mirasai\Library\Mcp\ClientStore;
 use Mirasai\Library\Mcp\JoomlaApiTokenAuthenticator;
 use Mirasai\Library\Mcp\McpHandler;
 use Mirasai\Library\Tool\ToolRegistry;
@@ -103,8 +107,16 @@ if (!$token) {
     sendJson(['jsonrpc' => '2.0', 'error' => ['code' => -32000, 'message' => 'Missing X-Joomla-Token header'], 'id' => null], 401);
 }
 
-$profile = \Mirasai\Library\Mcp\ToolAccess::profile($token);
-$user = $profile === null ? JoomlaApiTokenAuthenticator::authenticate($token) : null;
+if (str_starts_with($token, 'mcl1.')) {
+    $profile = ClientAccess::authenticate($token);
+    $user = $profile ? ClientStore::user($profile->userId) : null;
+    if (!$user) {
+        $profile = null;
+    }
+} else {
+    $profile = \Mirasai\Library\Mcp\ToolAccess::profile($token);
+    $user = $profile === null ? JoomlaApiTokenAuthenticator::authenticate($token) : null;
+}
 if ($profile === null && !$user) {
     sendJson(['jsonrpc' => '2.0', 'error' => ['code' => -32000, 'message' => 'Invalid API token'], 'id' => null], 401);
 }
@@ -158,7 +170,7 @@ if ($method === 'POST') {
         ], 400);
     }
 
-    if ($user && in_array($request['params']['name'] ?? '', ['fields/list', 'fields/update'], true)) {
+    if ($user && ($profile instanceof ClientAccess || ($request['method'] ?? '') === 'tools/list' || in_array($request['params']['name'] ?? '', ['fields/list', 'fields/update', 'access/me', 'changes/history', 'changes/preview', 'changes/approve'], true))) {
         $app->loadIdentity($user);
     }
     $response = $handler->handleRequest($request, $profile);

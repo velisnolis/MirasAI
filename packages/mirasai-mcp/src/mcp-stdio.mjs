@@ -1,12 +1,15 @@
 import { mediaTool, uploadMedia } from './media-upload.mjs';
 import { readFileSync } from 'node:fs';
-import { findSite } from './config.mjs';
+import { findSite, validateRegistry } from './config.mjs';
 import { MirasaiHostClient, setUpstreamClient, unexpectedPreflightResult } from './site-client.mjs';
 import { previewStyle, updateStyle, verifyCompiledStyle } from './style-preview.mjs';
 
 const ROUTER_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 export function createRouterHandler(registry, options = {}) {
+  if (registry.client_only === true && validateRegistry(registry).length) {
+    throw new Error('Invalid client_only registry.');
+  }
   // A short-lived CLI must scope discovery before tools/list, not only the
   // subsequent tools/call. Otherwise discovery resolves every site's secrets.
   if (options.siteId !== undefined) {
@@ -20,7 +23,7 @@ export function createRouterHandler(registry, options = {}) {
       sites: [{ ...site, default: true }],
     };
   }
-  const clientFactory = options.clientFactory ?? ((site) => new MirasaiHostClient(site));
+  const clientFactory = options.clientFactory ?? ((site) => new MirasaiHostClient(site, { clientOnly: registry.client_only }));
   const clientCache = new Map();
   const cachingFactory = (site) => {
     const cached = clientCache.get(site.site_id);
@@ -57,7 +60,7 @@ export function createRouterHandler(registry, options = {}) {
             name: '@miras/mirasai-mcp',
             version: ROUTER_VERSION,
           },
-          instructions:
+          instructions: registry.client_only ? 'Use tools/list for your account. Preview changes and confirm with the returned token.' :
             'MirasAI MCP router. This process compiles YOOtheme LESS (mirasai/style-preview, mirasai/style-update, mirasai/style-verify) using each site\'s pinned worker.js. Host HTTP endpoints and mcp2cli pointed at a CMS URL do not compile.\n'
             + 'Call mirasai/host-diagnose (or system/diagnose) and follow playbook before Style work. Builder layouts stay on template/element-*. Style CSS writes use mirasai/style-update here — never Customizer save() and never WP-CLI/SQL config edits.\n'
             + 'Use mirasai/sites-list, mirasai/sites-test, and pin style_worker_sha256 before compiling. default_site_id is often another site: pass site_id on every call.\n'
@@ -282,6 +285,9 @@ async function callRouterTool(registry, clientFactory, params) {
     return callToolResult(rejection, true);
   }
 
+  if (registry.client_only && isRouterToolName(name)) {
+    return callToolResult({ error: 'Router tools are unavailable to clients.', code: 'tool_unavailable' }, true);
+  }
   const destinationError = await requireWriteDestination(registry, clientFactory, name, args);
   if (destinationError) return callToolResult(destinationError, true);
 
@@ -453,7 +459,7 @@ async function listAllTools(registry, clientFactory, params = {}) {
 
   return {
     tools: [
-      ...routerTools(),
+      ...(registry.client_only ? [] : routerTools()),
       ...remote.tools,
     ],
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),

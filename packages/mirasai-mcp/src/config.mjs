@@ -79,6 +79,7 @@ export function serializeRegistry(registry) {
 
   return {
     schema_version: 1,
+    ...(registry.client_only !== undefined ? { client_only: registry.client_only } : {}),
     default_site_id: defaultSiteId,
     sites: registry.sites.map((site) => serializeSite(site)),
   };
@@ -115,6 +116,14 @@ export function validateRegistry(registry) {
   if (!Array.isArray(registry.sites)) {
     errors.push('sites must be an array');
     return errors;
+  }
+
+  if (registry.client_only !== undefined && typeof registry.client_only !== 'boolean') {
+    errors.push('client_only must be a boolean');
+  }
+  if (registry.client_only && (registry.sites.length !== 1 || !registry.sites[0]?.url?.startsWith?.('https://')
+    || (registry.sites[0]?.protocol ?? 'mirasai') !== 'mirasai')) {
+    errors.push('client_only requires one HTTPS MirasAI site');
   }
 
   const seen = new Set();
@@ -160,6 +169,9 @@ export function validateRegistry(registry) {
     }
 
     const tokenSources = ['token_ref', 'token_env', 'token_plain_dev', 'basic_ref', 'basic_env', 'basic_plain_dev'].filter((key) => site[key] !== undefined);
+    if (registry.client_only && !['token_ref', 'token_env'].includes(tokenSources[0])) {
+      errors.push('client_only requires token_ref or token_env');
+    }
     if (tokenSources.length !== 1) {
       errors.push(`${prefix} must define exactly one of token_ref, token_env, token_plain_dev, basic_ref, basic_env, basic_plain_dev`);
     }
@@ -195,6 +207,7 @@ export function validateRegistry(registry) {
 export function normalizeRegistry(registry, configPath = null) {
   return {
     schema_version: 1,
+    ...(registry.client_only !== undefined ? { client_only: registry.client_only } : {}),
     default_site_id: registry.default_site_id ?? (registry.sites[0]?.site_id ?? null),
     config_path: configPath,
     warnings: Array.isArray(registry.warnings) ? registry.warnings : [],

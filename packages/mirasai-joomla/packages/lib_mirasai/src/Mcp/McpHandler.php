@@ -13,6 +13,10 @@ use Mirasai\Library\Tool\AgentPlaybook;
 use Mirasai\Library\Tool\ToolArgumentValidator;
 use Mirasai\Library\Tool\ToolRegistry;
 
+require_once __DIR__ . '/ClientAccess.php';
+require_once __DIR__ . '/ClientStore.php';
+require_once __DIR__ . '/Editorial.php';
+
 class McpHandler
 {
     private ToolRegistry $registry;
@@ -28,7 +32,7 @@ class McpHandler
      * @param  array<string, mixed> $request
      * @return array<string, mixed>
      */
-    public function handleRequest(array $request, ?string $profile = null): array
+    public function handleRequest(array $request, string|ClientAccess|null $profile = null): array
     {
         $method = $request['method'] ?? '';
         $params = $request['params'] ?? [];
@@ -44,7 +48,7 @@ class McpHandler
         };
 
         if ($profile !== null && $method === 'initialize') {
-            $result['instructions'] = 'Restricted ' . $profile . ' profile. Use tools/list for the allowed tools.';
+            $result['instructions'] = 'Restricted ' . ($profile instanceof ClientAccess ? $profile->policy['role'] : $profile) . ' profile. Use tools/list for the allowed tools.';
         }
 
         if ($result === null) {
@@ -163,7 +167,7 @@ class McpHandler
     /**
      * @return array<string, mixed>
      */
-    private function handleToolsList(array $params, ?string $profile): array
+    private function handleToolsList(array $params, string|ClientAccess|null $profile): array
     {
         $surface = isset($params['surface']) && is_string($params['surface'])
             ? $params['surface']
@@ -173,19 +177,46 @@ class McpHandler
         if ($profile !== null) {
             $tools = array_values(array_filter($tools, static fn (array $tool): bool => ToolAccess::permits($profile, $tool['name'])));
         }
-        return ['tools' => $tools];
+        if ($profile instanceof ClientAccess) {
+            foreach ($tools as &$item) {
+                if (isset($item['inputSchema']['properties']['dry_run'])) {
+                    $item['description'] = 'Preview only. Use changes/create to save a proposal. ' . $item['description'];
+                    $item['inputSchema']['properties']['dry_run'] = ['type'=>'boolean','const'=>true];
+                    $item['inputSchema']['required'][] = 'dry_run';
+                }
+            }
+            unset($item);
+        }
+        return ['tools' => array_merge($tools, Editorial::tools($profile))];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function handleToolsCall(array $params, ?string $profile): array
+    private function handleToolsCall(array $params, string|ClientAccess|null $profile, bool $editorial = false): array
     {
         $toolName = $params['name'] ?? '';
         $arguments = $params['arguments'] ?? [];
 
         if (!is_array($arguments)) {
             return $this->errorResponse(-32602, 'Tool arguments must be an object.');
+        }
+
+        if (is_string($toolName) && ($toolName === 'access/me' || str_starts_with($toolName, 'changes/'))) {
+            if ($editorial || !in_array($toolName, Editorial::names($profile), true)) {
+                return $this->errorResponse(-32602, 'Tool unavailable for this credential.');
+            }
+            try {
+                $execute = function (string $name, array $args) use ($profile): array {
+                    $reply = $this->handleToolsCall(['name'=>$name, 'arguments'=>$args], $profile, true);
+                    return $reply['structuredContent'] ?? ['error'=>'Target unavailable.', 'code'=>'access_denied'];
+                };
+                $result = Editorial::run($toolName, $arguments, $profile, $execute,
+                    fn(array $args) => $this->registry->get('template/element-read')->handle($args));
+                return $this->wrapToolResult($result, isset($result['error']));
+            } catch (\Throwable $e) {
+                return $this->wrapToolResult(['error'=>'Could not process change.', 'code'=>'change_failed'], true);
+            }
         }
 
         if (!is_string($toolName) || ($profile !== null && !ToolAccess::permits($profile, $toolName))) {
@@ -216,8 +247,17 @@ class McpHandler
         }
 
         // Environment guard: block dangerous_exec tools on production unless elevated.
+        if ($profile instanceof ClientAccess && !$profile->allowed($toolName, $arguments, $this->registry)) {
+            return $this->errorResponse(-32602, 'Target unavailable for this credential.');
+        }
+
         $permissions = AbstractTool::normalizePermissions($tool->getPermissions());
         $requiresElevation = $permissions['risk_level'] === AbstractTool::RISK_DANGEROUS_EXEC;
+
+        if (!$editorial && $profile instanceof ClientAccess && $permissions['risk_level'] !== AbstractTool::RISK_READ
+            && ($arguments['dry_run'] ?? null) !== true) {
+            return $this->wrapToolResult(['error'=>'Use changes/create first.', 'code'=>'proposal_required'], true);
+        }
 
         if ($permissions['risk_level'] === AbstractTool::RISK_GUARDED_WRITE
             && ($arguments['dry_run'] ?? null) !== true
@@ -236,7 +276,7 @@ class McpHandler
         $isGuarded = $permissions['risk_level'] === AbstractTool::RISK_GUARDED_WRITE;
 
         if ($isGuarded && ($arguments['dry_run'] ?? null) !== true && !is_string($previewToken)
-            && in_array($toolName, ['template/element-transfer', 'menu/item-save', 'fields/update'], true)) {
+            && ($profile instanceof ClientAccess || in_array($toolName, ['template/element-transfer', 'menu/item-save', 'fields/update'], true))) {
             return $this->wrapToolResult([
                 'error' => 'Run dry_run=true and return the preview_token with the same arguments on confirmation.',
                 'code' => 'preview_required',
@@ -244,7 +284,7 @@ class McpHandler
         }
 
         if ($isGuarded && ($arguments['dry_run'] ?? null) !== true && is_string($previewToken)
-            && !hash_equals(PreviewToken::for((string) $toolName, $arguments), $previewToken)
+            && !hash_equals(($profile instanceof ClientAccess ? $profile->preview($toolName, $arguments) : PreviewToken::for($toolName, $arguments)), $previewToken)
         ) {
             return $this->wrapToolResult([
                 'error' => 'These arguments are not the ones the dry run previewed. Run the dry run again with the arguments you mean to write.',
@@ -285,10 +325,13 @@ class McpHandler
 
         try {
             $result = $tool->handle($arguments);
+            if ($profile instanceof ClientAccess) {
+                $result = $profile->filter($toolName, $result);
+            }
             self::recordWrite((string) $toolName, $permissions['risk_level'], $arguments, $result);
 
             if ($isGuarded && ($arguments['dry_run'] ?? null) === true && !isset($result['error'])) {
-                $result[PreviewToken::ARGUMENT] = PreviewToken::for((string) $toolName, $arguments);
+                $result[PreviewToken::ARGUMENT] = ($profile instanceof ClientAccess ? $profile->preview($toolName, $arguments) : PreviewToken::for($toolName, $arguments));
             }
 
             // Check if the tool returned an error
@@ -299,7 +342,7 @@ class McpHandler
             return $this->wrapToolResult($result);
         } catch (\Throwable $e) {
             return $this->wrapToolResult([
-                'error' => $e->getMessage(),
+                'error' => $profile instanceof ClientAccess ? 'Request failed.' : $e->getMessage(),
                 'type' => get_class($e),
             ], true);
         }

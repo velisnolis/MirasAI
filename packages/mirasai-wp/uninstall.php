@@ -13,12 +13,26 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 require_once __DIR__ . '/src/Tool/LayoutSnapshotMath.php';
 require_once __DIR__ . '/src/Tool/LayoutSnapshotStore.php';
 
+require_once __DIR__ . '/src/Mcp/ClientStore.php';
+
+function mirasai_uninstall_site(): void
+{
+    global $wpdb;
+    $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $wpdb->esc_like('mirasai_change_').'%'));
+    foreach (\Mirasai\WordPress\Mcp\ClientStore::ids() as $id) {
+        \Mirasai\WordPress\Mcp\ClientStore::save($id, []);
+    }
+    \Mirasai\WordPress\Tool\LayoutSnapshotStore::uninstallSite();
+}
+
 if (is_multisite()) {
+    global $wpdb;
+    $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $wpdb->esc_like('mirasai_change_').'%'));
     foreach (get_sites(['fields' => 'ids', 'number' => 0]) as $siteId) {
         switch_to_blog((int) $siteId);
-        \Mirasai\WordPress\Tool\LayoutSnapshotStore::uninstallSite();
+        mirasai_uninstall_site();
         restore_current_blog();
     }
 } else {
-    \Mirasai\WordPress\Tool\LayoutSnapshotStore::uninstallSite();
+    mirasai_uninstall_site();
 }

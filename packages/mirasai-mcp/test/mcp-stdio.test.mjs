@@ -569,3 +569,44 @@ test('router rejects a bad argument before it reaches a host', async () => {
   assert.equal(response.result.isError, true);
   assert.equal(response.result.structuredContent.code, 'unknown_argument');
 });
+
+test('client_only exposes one host without router operations or cross-site calls', async () => {
+  const { normalizeRegistry, serializeRegistry, validateRegistry } = await import('../src/config.mjs');
+  const scoped = normalizeRegistry({ ...registry, client_only: true });
+  assert.equal(serializeRegistry(scoped).client_only, true);
+  assert.ok(validateRegistry({ ...scoped, sites: [...scoped.sites, { ...scoped.sites[0], site_id: 'other' }] }).length);
+  let calls = 0;
+  const handler = createRouterHandler(scoped, {
+    clientFactory: () => ({
+      toolsList: async () => ({ tools: [{ name: 'content/read', inputSchema: { type: 'object' } }] }),
+      callTool: async () => { calls++; return { content: [] }; },
+    }),
+  });
+  const result = await handler({ id: 1, method: 'tools/list' });
+  assert.deepEqual(result.result.tools.map(t => t.name), ['content/read']);
+  for (const name of ['mirasai/sites-list', 'mirasai/batch', 'mirasai/media-upload', 'mirasai/style-update']) {
+    const reply = await handler({ id: 2, method: 'tools/call', params: { name, arguments: {} } });
+    assert.equal(reply.result.isError, true);
+  }
+  const denied = await handler({ id: 3, method: 'tools/call', params: { name: 'content/read', arguments: { site_id: 'other' } } });
+  assert.ok(denied.error || denied.result.isError);
+  assert.equal(calls, 0);
+});
+
+test('client_only rejects technical credentials before contacting the host', async () => {
+  const { MirasaiHostClient } = await import('../src/site-client.mjs');
+  const { validateRegistry } = await import('../src/config.mjs');
+  const site = registry.sites[0];
+  const scoped = { ...registry, client_only: true };
+  for (const patch of [{ url: 'http://example.test' }, { token_env: undefined, basic_env: 'ADMIN' }]) {
+    assert.ok(validateRegistry({ ...scoped, sites: [{ ...site, ...patch }] }).length);
+  }
+  let requests = 0;
+  const client = new MirasaiHostClient(site, {
+    clientOnly: true,
+    tokenResolver: () => 'technical',
+    fetchImpl: async () => { requests++; },
+  });
+  await assert.rejects(client.toolsList(), /delegated/);
+  assert.equal(requests, 0);
+});

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Mirasai\WordPress\Mcp;
 
 require_once __DIR__ . '/ToolAccess.php';
+require_once __DIR__ . '/ClientAccess.php';
+require_once __DIR__ . '/ClientStore.php';
 
 class RestController
 {
@@ -31,6 +33,11 @@ class RestController
     public function authorize($request)
     {
         $token = $this->header($request, 'x-mirasai-token');
+
+        if (str_starts_with($token, 'mcl1.')) {
+            return ClientAccess::authenticate($token) !== null
+                ? true : new \WP_Error('mirasai_invalid_token', 'Invalid MirasAI token.', ['status' => 401]);
+        }
 
         if ($token !== '') {
             if (ToolAccess::profile($token) !== null || $this->isValidToken($token)) {
@@ -80,7 +87,22 @@ class RestController
             ], 400);
         }
 
-        $response = $this->handler->handleRequest($payload, ToolAccess::profile($this->header($request, 'x-mirasai-token')));
+        $token = $this->header($request, 'x-mirasai-token');
+        if (str_starts_with($token, 'mcl1.')) {
+            $grant = ClientAccess::authenticate($token);
+            if (!$grant) {
+                return new \WP_REST_Response(['error' => 'Invalid MirasAI token.'], 401);
+            }
+            $previous = get_current_user_id();
+            try {
+                wp_set_current_user($grant->userId);
+                $response = $this->handler->handleRequest($payload, $grant);
+            } finally {
+                wp_set_current_user($previous);
+            }
+        } else {
+            $response = $this->handler->handleRequest($payload, ToolAccess::profile($token));
+        }
 
         if ($response === null) {
             return new \WP_REST_Response(null, 204);
