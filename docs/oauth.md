@@ -33,6 +33,10 @@ El codi caduca en 90 segons i el token d’accés en 15 minuts. L’abast `miras
 
 ## Límits de la validació
 
-Als dos laboratoris de cPanel s’ha exercitat el protocol per HTTPS amb un client de prova. S’ha interceptat la redirecció abans de sortir del laboratori. Falta comprovar el registre que envia cada producte, el retorn i l’execució des de les interfícies reals de Claude i ChatGPT. Un client que sol·liciti altres adreces de retorn, CIMD o credencials confidencials no es podrà connectar amb aquesta configuració.
+El 13 de desembre de 2026, Claude i ChatGPT han connectat amb WordPress i Joomla als dos laboratoris de cPanel. Des de xats nous, tots dos han executat `access__me` i han obtingut la identitat i el perfil de consulta correctes a cada web. Aquesta prova no cobreix l’edició ni la renovació des dels assistents reals.
+
+Claude ha fet el registre dinàmic als dos webs. ChatGPT ha completat el registre dinàmic amb Joomla. A WordPress s’han observat respostes HTTP 429 a les metadades de l’emissor abans que la petició de registre arribés a MirasAI. En aquest cas s’ha registrat el client públic per separat i s’ha introduït l’identificador a la configuració avançada de ChatGPT, amb autenticació de client `none` i PKCE. No introduïu la credencial manual del CMS en aquest camp.
+
+Si el registre automàtic falla, comproveu les respostes de les rutes de descobriment abans de canviar la configuració del servidor. Un client que sol·liciti altres adreces de retorn, CIMD o credencials confidencials no es podrà connectar amb aquesta configuració.
 
 Referències de [MCP](https://modelcontextprotocol.io/specification/latest/basic/authorization), [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) i [OpenAI](https://developers.openai.com/plugins/build/auth).
