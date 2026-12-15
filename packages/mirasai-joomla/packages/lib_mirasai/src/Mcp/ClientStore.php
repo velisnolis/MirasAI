@@ -92,6 +92,29 @@ final class ClientStore
         }
     }
 
+    public static function choices(string $kind, string $query): array
+    {
+        $db = self::db();
+        $like = $db->quote('%'.$db->escape($query, true).'%', false);
+        $sql = match ($kind) {
+            'user_id' => "SELECT id,name AS title,username FROM #__users WHERE block=0 AND requireReset=0
+                AND (name LIKE $like OR username LIKE $like) AND id NOT IN
+                (SELECT user_id FROM #__user_profiles WHERE profile_key=".$db->quote(self::KEY).")",
+            'ids','exclude' => "SELECT a.id,a.title FROM #__content a JOIN #__categories c ON c.id=a.catid
+                WHERE c.published=1 AND a.state IN (0,1) AND a.title LIKE $like",
+            'categories' => "SELECT id,title FROM #__categories WHERE extension='com_content' AND published=1 AND title LIKE $like",
+            'fields' => "SELECT id,title FROM #__fields WHERE context='com_content.article' AND state=1 AND title LIKE $like",
+            default => null,
+        };
+        if (!$sql) return [];
+        $items = [];
+        foreach ($db->setQuery($sql.' ORDER BY title,id', 0, 30)->loadObjectList() as $row) {
+            if ($kind === 'user_id' && !self::user((int) $row->id)) continue;
+            $items[$row->id] = $row->title.(isset($row->username) ? ' ('.$row->username.')' : '');
+        }
+        return $items;
+    }
+
     public static function user(int $id): ?User
     {
         $user = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($id);

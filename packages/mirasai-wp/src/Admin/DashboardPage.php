@@ -48,6 +48,14 @@ class DashboardPage
             return;
         }
 
+        if (($_GET['page'] ?? '') === self::MENU_SLUG && isset($_POST['access_lookup'])) {
+            check_admin_referer('mirasai_access');
+            require_once __DIR__ . '/../Mcp/ClientStore.php';
+            wp_send_json(\Mirasai\WordPress\Mcp\ClientStore::choices(
+                sanitize_key($_POST['access_lookup']), sanitize_text_field(wp_unslash($_POST['q'] ?? ''))
+            ));
+        }
+
         if (($_GET['page'] ?? '')===self::MENU_SLUG && (isset($_POST['gsc_action']) || isset($_GET['mirasai_google']))) {
             if (isset($_POST['gsc_action'])) check_admin_referer('mirasai_google');
             $target = self::googlePanel()->redirect(wp_unslash($_GET),wp_unslash($_POST));

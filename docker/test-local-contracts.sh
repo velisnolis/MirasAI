@@ -4,6 +4,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+php "${ROOT_DIR}/docker/test-client-panel.php"
 php "${ROOT_DIR}/docker/test-browser-style.php"
 php "${ROOT_DIR}/docker/test-seo.php"
 php "${ROOT_DIR}/docker/test-gsc.php"

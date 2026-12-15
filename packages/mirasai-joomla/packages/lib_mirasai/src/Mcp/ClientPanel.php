@@ -30,7 +30,7 @@ final class ClientPanel
     {
         $id = filter_var($data['user_id'] ?? '', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
         if (!$id) {
-            throw new \InvalidArgumentException('Indica un ID d’usuari vàlid.');
+            throw new \InvalidArgumentException('Selecciona un usuari vàlid.');
         }
         $old = ClientStore::read($id);
         $action = $data['action'] ?? '';
@@ -65,27 +65,26 @@ final class ClientPanel
         return $issued['token'];
     }
 
+    private static function picker(string $key, string $label, array $values): void
+    {
+        echo '<div data-picker="'.$key.'"><input type="hidden" name="access['.$key.']" value="'.
+            htmlspecialchars(implode(',', $values), ENT_QUOTES, 'UTF-8').'">';
+        echo '<label>'.$label.'<input type="search" placeholder="Cerca per nom"></label>';
+        echo '<select aria-label="'.$label.' · resultats"><option value="">Selecciona…</option></select>';
+        echo '<div class="access-selected" aria-live="polite"></div></div>';
+    }
+
     public static function render(string $csrf, ?array $data): void
     {
         $esc = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        echo '<style>
-            .mirasai-access .access-fields {display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
-            .mirasai-access .access-fields label {display:grid;gap:4px;max-width:100%}
-            .mirasai-access .access-fields :is(input,select) {max-width:100%;margin:0}
-            .mirasai-access fieldset label {display:flex;align-items:baseline;gap:8px;padding:5px 0;line-height:1.5}
-            .mirasai-access fieldset input[type=checkbox] {flex:none;margin:0;align-self:flex-start}
-            .mirasai-access button {scroll-margin-block:8rem}
-            @media (max-width:600px) {
-                .mirasai-access .access-fields label {width:100%}
-                .mirasai-access .access-fields :is(input,select) {width:100%;min-height:40px}
-                .mirasai-access fieldset label {min-height:32px}
-            }
-        </style>';
-        echo '<section class="mirasai-access" style="margin:18px 0;padding:16px;background:var(--body-bg,#fff);border:1px solid #adb5bd;border-radius:6px"><details' . ($data !== null ? ' open' : '') . '><summary style="cursor:pointer;font-weight:600">Accessos i permisos de clients</summary>';
+        $lookup = 'index.php?option=com_mirasai&task=display.choices&format=raw';
+        require __DIR__.'/ClientPanelView.php';
+        echo '<section class="mirasai-access"><details' . ($data !== null ? ' open' : '') . '><summary>Accessos i permisos de clients</summary>';
+        echo '<details><summary>Connexió amb OAuth</summary>';
         $base = \Joomla\CMS\Uri\Uri::root();
         echo '<p>Per connectar un assistent amb OAuth, comparteix només aquesta URL amb el client.</p>';
         echo '<code>'.$esc(rtrim($base,'/').'/mirasai/mcp').'</code>';
-        echo '<p>El client pot revisar i retirar els accessos a <a href="'.$esc(rtrim($base,'/').'/mirasai/oauth/connections').'">Assistents connectats</a>. Si canvies els permisos, haurà de tornar a autoritzar l’assistent.</p>';
+        echo '<p>El client pot revisar i retirar els accessos a <a href="'.$esc(rtrim($base,'/').'/mirasai/oauth/connections').'">Assistents connectats</a>. Si canvies els permisos, haurà de tornar a autoritzar l’assistent.</p></details>';
         if ($data !== null) {
             try {
                 $token = self::submit($data);
@@ -112,37 +111,58 @@ final class ClientPanel
             }
             echo '</ul></details>';
         }
-        echo '<p>Només s’apliquen les eines marcades i els permisos de l’usuari del web. Els canvis confirmats poden afectar contingut publicat.</p>';
-        foreach (array_merge(ClientStore::ids(), [0]) as $id) {
+        $roles = ['viewer'=>'Consulta','editor'=>'Editor','advanced'=>'Avançat'];
+        $ids = ClientStore::ids();
+        echo '<h3>Accessos de clients ('.count($ids).')</h3>';
+        foreach (array_merge([0], $ids) as $id) {
             $p = $id ? ClientStore::read($id) : [];
             $user = $id ? ClientStore::user($id) : null;
             $name = $user->display_name ?? $user->name ?? 'Compte inactiu';
-            echo '<details style="padding:10px 0;border-top:1px solid #adb5bd"><summary style="cursor:pointer">' .
-                ($id ? $esc("#$id · $name · " . $p['role']) : 'Nou accés') . '</summary>';
-            echo '<form method="post" autocomplete="off">' . $csrf;
-            echo '<div class="access-fields"><label>ID d’usuari <input name="access[user_id]" type="number" min="1" required ' .
-                ($id ? 'readonly value="' . (int) $id . '"' : '') . '></label> <label>Perfil <select name="access[role]">';
-            foreach (['viewer'=>'Consulta','editor'=>'Editor','advanced'=>'Avançat'] as $role=>$label) {
+            $summary = $id ? $name.' · #'.$id.' · '.($roles[$p['role']] ?? '') : 'Nou accés';
+            echo '<details><summary>'.$esc($summary).'</summary><form method="post" autocomplete="off">'.$csrf;
+            echo '<div class="access-grid">';
+            if ($id) {
+                echo '<input type="hidden" name="access[user_id]" value="'.(int) $id.'">';
+            } else {
+                self::picker('user_id', 'Usuari', []);
+            }
+            echo '<label>Perfil<select name="access[role]">';
+            foreach ($roles as $role=>$label) {
                 echo '<option value="' . $role . '"' . (($p['role'] ?? '') === $role ? ' selected' : '') . '>' . $label . '</option>';
             }
-            echo '</select></label> <label>Publicació <select name="access[mode]">';
+            echo '</select></label><label>Publicació<select name="access[mode]">';
             foreach ([''=>'Per defecte del perfil','draft'=>'Només esborrany','supervised'=>'Aprovació interna','autonomous'=>'Confirmació del client'] as $mode=>$label) {
                 echo '<option value="' . $mode . '"' . (($p['mode'] ?? '') === $mode ? ' selected' : '') . '>' . $label . '</option>';
             }
-            echo '</select></label></div><fieldset><legend>Eines permeses</legend>';
-            foreach (self::LABELS as $tool=>$label) {
-                $min = in_array($tool, ClientAccess::ceiling('viewer'), true) ? 'Consulta' :
-                    (in_array($tool, ClientAccess::ceiling('editor'), true) ? 'Editor' : 'Avançat');
-                echo '<label><input type="checkbox" name="access[tools][]" value="' . $tool . '"' .
-                    (in_array($tool, $p['tools'] ?? ['content/read'], true) ? ' checked' : '') . '> ' . $label . ' · ' . $min . '</label>';
+            echo '</select></label></div><h3>Eines permeses</h3>';
+            echo '<p>Canviar de perfil restableix la selecció. Pots ajustar-la abans de desar. Els permisos del web continuen vigents.</p>';
+            echo '<div class="access-grid access-tools">';
+            foreach (['content'=>'Contingut','template'=>'Builder','seo'=>'SEO','fields'=>'Camps','style'=>'Colors globals'] as $group=>$title) {
+                echo '<fieldset><legend>'.$title.'</legend>';
+                foreach (self::LABELS as $tool=>$label) {
+                    if (!str_starts_with($tool, $group.'/')) continue;
+                    $level = in_array($tool, ClientAccess::ceiling('viewer'), true) ? 0 :
+                        (in_array($tool, ClientAccess::ceiling('editor'), true) ? 1 : 2);
+                    $default = !in_array($group, ['fields','style'], true);
+                    $checked = $id ? in_array($tool, $p['tools'], true) : $default && !$level;
+                    echo '<label><input type="checkbox" name="access[tools][]" value="'.$tool.'" data-level="'.$level.'"'.
+                        ($default ? ' data-default' : '').($checked ? ' checked' : '').'> '.$label.
+                        ($level ? ' · '.array_values($roles)[$level] : '').'</label>';
+                }
+                echo '</fieldset>';
             }
-            echo '</fieldset><p>Per al contingut, indica pàgines o categories. Els colors afecten tot el web i sempre requereixen aprovació interna. Per previsualitzar, el navegador del client rebrà les fonts LESS del tema i el LESS personalitzat. Separa els valors amb comes. Les exclusions tenen prioritat.</p><div class="access-fields">';
-            foreach (['style_vars'=>'Colors globals (p. ex. @global-primary-background)','ids'=>'ID de continguts','categories'=>'ID de categories','exclude'=>'ID exclosos','fields'=>'Camps (claus ACF o ID de Joomla)'] as $key=>$label) {
-                echo '<label>' . $label . ' <input name="access[' . $key . ']" value="' . $esc(implode(', ', $p[$key] ?? [])) . '"></label>';
+            echo '</div><h3>Abast del contingut</h3><p>Tria continguts o categories. Les exclusions tenen prioritat. Si actives eines de camps, tria també els camps.</p>';
+            echo '<div class="access-grid">';
+            foreach (['ids'=>'Continguts','categories'=>'Categories','exclude'=>'Continguts exclosos','fields'=>'Camps'] as $key=>$label) {
+                self::picker($key, $label, $p[$key] ?? []);
             }
-            echo '</div><div style="display:flex;gap:8px;flex-wrap:wrap">';
+            echo '</div><details><summary>Colors globals del web</summary>';
+            echo '<p>Si actives les eines de color, indica d’1 a 20 variables separades per comes. Els canvis afecten tot el web i requereixen aprovació interna. Per previsualitzar-los, el navegador del client rebrà les fonts LESS del tema i el LESS personalitzat.</p>';
+            echo '<div class="access-grid"><label>Variables de color<input name="access[style_vars]" placeholder="@global-primary-background" value="'.$esc(implode(', ', $p['style_vars'] ?? [])).'"></label></div></details>';
+            echo '<p role="alert" hidden></p>';
+            echo '<p>Els canvis confirmats poden afectar contingut publicat. Si canvies els permisos, el client haurà de tornar a autoritzar l’assistent.</p><div class="access-actions">';
             foreach ($id ? ['update'=>'Desa permisos','rotate'=>'Renova la credencial','revoke'=>'Revoca l’accés'] : ['create'=>'Crea accés'] as $key=>$label) {
-                echo '<button type="submit" class="button btn btn-outline-primary" name="access[action]" value="' . $key . '">' . $label . '</button> ';
+                echo '<button type="submit" class="button btn '.(in_array($key, ['create','update'], true) ? 'button-primary btn-primary' : 'btn-outline-secondary').'" name="access[action]" value="' . $key . '">' . $label . '</button> ';
             }
             echo '</div></form></details>';
         }
