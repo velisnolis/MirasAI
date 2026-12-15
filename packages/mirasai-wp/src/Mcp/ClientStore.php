@@ -71,6 +71,45 @@ final class ClientStore
         }
     }
 
+    /** Return labels only. The grant is validated again on submission. */
+    public static function choices(string $kind, string $query): array
+    {
+        $items = [];
+        if ($kind === 'user_id') {
+            $users = get_users(['number'=>30, 'orderby'=>'display_name', 'exclude'=>self::ids(),
+                'search'=>$query === '' ? '' : '*'.$query.'*', 'search_columns'=>['display_name','user_login']]);
+            foreach ($users as $user) {
+                if (self::user($user->ID)) {
+                    $items[$user->ID] = $user->display_name.' ('.$user->user_login.')';
+                }
+            }
+        } elseif ($kind === 'ids' || $kind === 'exclude') {
+            $posts = get_posts(['post_type'=>['page','post'], 'post_status'=>['draft','pending','publish','private'],
+                's'=>$query, 'search_columns'=>['post_title'], 'numberposts'=>30, 'orderby'=>'title', 'order'=>'ASC']);
+            foreach ($posts as $post) {
+                if (current_user_can('read_post', $post->ID)) {
+                    $items[$post->ID] = $post->post_title ?: 'Sense títol';
+                }
+            }
+        } elseif ($kind === 'categories') {
+            $terms = get_terms(['taxonomy'=>'category', 'hide_empty'=>false, 'number'=>30, 'search'=>$query]);
+            if (!is_wp_error($terms)) {
+                foreach ($terms as $term) $items[$term->term_id] = $term->name;
+            }
+        } elseif ($kind === 'fields' && function_exists('acf_get_field_groups') && function_exists('acf_get_fields')) {
+            foreach (acf_get_field_groups() as $group) {
+                foreach (acf_get_fields($group) ?: [] as $field) {
+                    $label = $group['title'].' · '.$field['label'];
+                    if (stripos($label.' '.$field['key'], $query) !== false) {
+                        $items[$field['key']] = $label;
+                        if (count($items) === 30) break 2;
+                    }
+                }
+            }
+        }
+        return $items;
+    }
+
     public static function user(int $id): ?\WP_User
     {
         $user = get_userdata($id);
