@@ -2,17 +2,17 @@
   "name": "MirasAI",
   "slug": "mirasai",
   "plugin": "mirasai-wp/mirasai-wp.php",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "requires": "6.0",
   "tested": "",
   "requires_php": "8.0",
-  "last_updated": "2026-12-15",
+  "last_updated": "2026-12-20",
   "homepage": "https://github.com/velisnolis/MirasAI",
-  "download_url": "https://github.com/velisnolis/MirasAI/releases/download/v0.26.0/mirasai-wp-0.26.0.zip",
-  "sha256": "7b7fd07997ce2adb764168a451cbe3c8f4cb800b20f7150109b7f0fce0736585",
+  "download_url": "https://github.com/velisnolis/MirasAI/releases/download/v0.27.0/mirasai-wp-0.27.0.zip",
+  "sha256": "a792bf44fa8075afa662640bade0703d8e7d1e2689e9c0ffaeee7efdc926510e",
   "sections": {
     "description": "MirasAI host endpoint for WordPress. Exposes an MCP-compatible HTTP surface for controlled AI access.",
     "installation": "Install the release ZIP from GitHub, activate MirasAI, then create a WordPress Application Password from the MirasAI dashboard.",
-    "changelog": "See https://github.com/velisnolis/MirasAI/releases/tag/v0.26.0"
+    "changelog": "See https://github.com/velisnolis/MirasAI/releases/tag/v0.27.0"
   }
 }

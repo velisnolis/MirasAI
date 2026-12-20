@@ -1,6 +1,6 @@
 # Copying YOOtheme blocks in WordPress
 
-The WordPress pilot 0.26.1-beta.1 adds an optional Editor permission, also available to Advanced users. Select **Duplicar panells i files** and Builder inspection. Preserve the intended publication mode and content IDs. Existing grants are unchanged. Reconnect via OAuth after changing permissions.
+MirasAI 0.27.0 for WordPress adds an optional Editor permission, also available to Advanced users. Select **Duplicar panells i files** and Builder inspection. Preserve the intended publication mode and content IDs. Existing grants are unchanged. Reconnect via OAuth after changing permissions.
 
 Use `access__me` to confirm that `template/copy-blocks` is allowed. Call `template__element-list` for the post ID, path and layout ETag. Send this example to `changes__create` with the actual target and ETag.
 
