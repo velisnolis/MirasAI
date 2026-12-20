@@ -43,6 +43,10 @@ class McpHandler
             default => $this->errorResponse(-32601, "Method not found: {$method}"),
         };
 
+        if ($profile instanceof ClientAccess && in_array($method, ['tools/list','tools/call'], true)) {
+            $result['profile'] = $profile->policy['role'];
+        }
+
         if ($profile !== null && $method === 'initialize') {
             $result['instructions'] = 'Restricted ' . ($profile instanceof ClientAccess ? $profile->policy['role'] : $profile) . ' profile. Use tools/list for the allowed tools.';
         }
@@ -104,6 +108,15 @@ class McpHandler
         }
         if ($profile instanceof ClientAccess) {
             foreach ($tools as &$item) {
+                $item['inputSchema'] = ClientAccess::readSchema($item['name'], $item['inputSchema']);
+                $item['description'] = match ($item['name']) {
+                    'content/list' => 'List authorized content only, up to 100 records.',
+                    'template/element-list' => 'List Builder elements on an authorized content ID.',
+                    'template/element-read' => 'Read a Builder element by path on an authorized content ID.',
+                    'template/read' => 'Read a global template by key or an authorized post layout by post_id.',
+                    'template/style-read' => 'Read active style overrides. include_custom_less also requests compiled CSS.',
+                    default => $item['description'],
+                };
                 if (str_starts_with($item['name'], 'seo/')) {
                     $item['inputSchema']['required'] = ['id'];
                     unset($item['inputSchema']['properties']['overlap']);
@@ -183,7 +196,11 @@ class McpHandler
         unset($arguments[PreviewToken::ARGUMENT]);
 
 
-        $rejection = ToolArgumentValidator::validate($toolName, $tool->getInputSchema(), $arguments);
+        $schema = $tool->getInputSchema();
+        if ($profile instanceof ClientAccess) {
+            $schema = ClientAccess::readSchema($toolName, $schema);
+        }
+        $rejection = ToolArgumentValidator::validate($toolName, $schema, $arguments);
 
         if ($rejection !== null) {
             return $this->wrapToolResult($rejection, true);
@@ -255,8 +272,31 @@ class McpHandler
         }
 
         try {
+            if ($profile instanceof ClientAccess && $toolName === 'content/list') {
+                return $this->wrapToolResult(ClientStore::contentList($profile, $arguments), false);
+            }
+            if ($profile instanceof ClientAccess && $toolName === 'template/list') {
+                $arguments['storages'] ??= ['template'];
+            }
             $result = $tool->handle($arguments);
             if ($profile instanceof ClientAccess) {
+                if ($toolName === 'template/style-read') {
+                    if (($result['code'] ?? '') === 'yootheme_inactive') {
+                        return $this->wrapToolResult(['overrides'=>null, 'compiled_css'=>null,
+                            'compiled_css_status'=>'yootheme_inactive', 'yootheme'=>['active'=>false]], false);
+                    }
+                    if (!isset($result['error']) && ($arguments['include_custom_less'] ?? false) === true) {
+                        $result += ClientStore::compiledCss($result['compiled'] ?? []);
+                    }
+                }
+                if ($toolName === 'template/list' && isset($result['layouts'])) {
+                    $result['layouts'] = array_values(array_filter($result['layouts'], static fn($row) =>
+                        $row['storage'] === 'template' || ($row['storage'] === 'post'
+                            && ClientStore::allows($profile, (int) $row['post_id'], 'template/read'))));
+                    $result['count'] = count($result['layouts']);
+                    unset($result['collection_etag']);
+                }
+
                 $result = $profile->filter($toolName, $result);
                 if ($toolName === 'fields/list' && isset($result['fields']) && !current_user_can('edit_post', $arguments['post_id'])) {
                     foreach ($result['fields'] as $index => $field) {

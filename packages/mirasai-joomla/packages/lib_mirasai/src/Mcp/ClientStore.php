@@ -122,6 +122,31 @@ final class ClientStore
             && $user->authorise('core.login.site') ? $user : null;
     }
 
+    /** Apply native permissions and exclusions before counting or returning any records. */
+    public static function contentList(ClientAccess $grant, array $args): array
+    {
+        $limit = $args['limit'] ?? 20;
+        $items = [];
+        $ids = implode(',', array_map('intval', $grant->policy['ids'])) ?: '0';
+        $cats = implode(',', array_map('intval', $grant->policy['categories'])) ?: '0';
+        $sql = "SELECT id, title, state, language FROM #__content WHERE (id IN ($ids) OR catid IN ($cats))";
+        $after = 0;
+        do {
+            $rows = self::db()->setQuery($sql . ' AND id > ' . $after . ' ORDER BY id', 0, 100)->loadAssocList();
+            foreach ($rows as $row) {
+                $after = (int) $row['id'];
+                if (!self::allows($grant, $after, 'content/list')) {
+                    continue;
+                }
+                $items[] = ['id'=>$after, 'title'=>$row['title'], 'state'=>(int) $row['state'], 'language'=>$row['language']];
+                if (count($items) >= $limit) {
+                    break 2;
+                }
+            }
+        } while (count($rows) === 100);
+        return ['articles'=>$items,'total'=>count($items)];
+    }
+
     public static function allows(ClientAccess $grant, int $id, string $tool): bool
     {
         $user = Factory::getApplication()->getIdentity();
@@ -135,10 +160,33 @@ final class ClientStore
         }
         $asset = 'com_content.article.' . $id;
         $edit = $user->authorise('core.edit', $asset);
-        if (str_starts_with($tool, 'seo/') || in_array($tool, ['content/read','fields/list'], true)) {
+        if (($tool === 'template/element-list' && $grant->policy['role'] === 'viewer')
+            || str_starts_with($tool, 'seo/') || in_array($tool, ['content/read','content/list','fields/list','template/read','template/element-read'], true)) {
             return $edit || (int) $article->state === 1;
         }
         return $edit && ($tool !== 'content/update' || $user->authorise('core.edit.state', $asset));
+    }
+
+    public static function compiledCss(array $compiled): array
+    {
+        $response = ['compiled_css'=>null, 'compiled_css_status'=>'missing'];
+        if (empty($compiled['present'])) {
+            return $response;
+        }
+        $root = realpath(JPATH_ROOT . '/templates/yootheme');
+        $file = basename((string) ($compiled['file'] ?? ''));
+        $path = $root . '/css/' . $file;
+        if (!$root || !preg_match('/^theme(?:\.[A-Za-z0-9_-]+)?\.css$/D', $file)
+            || realpath($path) !== $path || !is_file($path) || !is_readable($path)) {
+            $response['compiled_css_status'] = 'unavailable';
+            return $response;
+        }
+        $css = file_get_contents($path, false, null, 0, 2097153);
+        if ($css === false || strlen($css) > 2097152 || !preg_match('//u', $css)) {
+            $response['compiled_css_status'] = 'invalid_or_too_large';
+            return $response;
+        }
+        return ['compiled_css'=>$css, 'compiled_css_status'=>'ok'];
     }
 
     public static function oauthRead(int $id): ?string

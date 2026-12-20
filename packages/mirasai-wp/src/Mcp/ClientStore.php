@@ -117,6 +117,39 @@ final class ClientStore
             && is_user_member_of_blog($id) && user_can($user, 'read') ? $user : null;
     }
 
+    /** Apply native permissions and exclusions before counting or returning any records. */
+    public static function contentList(ClientAccess $grant, array $args): array
+    {
+        $limit = $args['limit'] ?? 20;
+        $items = [];
+        $type = $args['post_type'] ?? 'page';
+        $query = [
+            'post_type'=>$type, 'post_status'=>'publish', 'fields'=>'ids', 'posts_per_page'=>100,
+            'orderby'=>['modified'=>'DESC','ID'=>'DESC'], 'no_found_rows'=>true, 'ignore_sticky_posts'=>true,
+        ];
+        if (!$grant->policy['categories']) {
+            $query['post__in'] = $grant->policy['ids'] ?: [0];
+        }
+        for ($page = 1; ; $page++) {
+            $ids = (new \WP_Query($query + ['paged'=>$page]))->posts;
+            foreach ($ids as $id) {
+                $post = get_post($id);
+                if (!$post || $post->post_type !== $type || $post->post_status !== 'publish'
+                    || !self::allows($grant, (int) $id, 'content/list')) {
+                    continue;
+                }
+                $items[] = ['id'=>(int) $id, 'title'=>$post->post_title, 'post_type'=>$type, 'status'=>'publish'];
+                if (count($items) >= $limit) {
+                    break 2;
+                }
+            }
+            if (count($ids) < 100) {
+                break;
+            }
+        }
+        return ['items'=>$items,'count'=>count($items),'post_type'=>$type];
+    }
+
     public static function allows(ClientAccess $grant, int $id, string $tool): bool
     {
         $post = get_post($id);
@@ -129,13 +162,36 @@ final class ClientStore
         if (is_wp_error($cats) || !$grant->includes($id, $cats)) {
             return false;
         }
-        if (str_starts_with($tool, 'seo/') || in_array($tool, ['content/read','fields/list'], true)) {
+        if (($tool === 'template/element-list' && $grant->policy['role'] === 'viewer')
+            || str_starts_with($tool, 'seo/') || in_array($tool, ['content/read','content/list','fields/list','template/read','template/element-read'], true)) {
             return true;
         }
         if (!current_user_can('edit_post', $id)) {
             return false;
         }
         return $tool !== 'content/update' || ($post->post_type === 'page' && current_user_can('publish_pages'));
+    }
+
+    public static function compiledCss(array $compiled): array
+    {
+        $response = ['compiled_css'=>null, 'compiled_css_status'=>'missing'];
+        if (empty($compiled['present'])) {
+            return $response;
+        }
+        $root = realpath(get_template_directory());
+        $file = basename((string) ($compiled['file'] ?? ''));
+        $path = $root . '/css/' . $file;
+        if (!$root || !preg_match('/^theme(?:\.[A-Za-z0-9_-]+)?\.css$/D', $file)
+            || realpath($path) !== $path || !is_file($path) || !is_readable($path)) {
+            $response['compiled_css_status'] = 'unavailable';
+            return $response;
+        }
+        $css = file_get_contents($path, false, null, 0, 2097153);
+        if ($css === false || strlen($css) > 2097152 || !preg_match('//u', $css)) {
+            $response['compiled_css_status'] = 'invalid_or_too_large';
+            return $response;
+        }
+        return ['compiled_css'=>$css, 'compiled_css_status'=>'ok'];
     }
 
     public static function oauthRead(int $id): ?string

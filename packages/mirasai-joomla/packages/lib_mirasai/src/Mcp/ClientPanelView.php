@@ -26,14 +26,25 @@
 document.addEventListener('DOMContentLoaded', () => {
     for (const form of document.querySelectorAll('.mirasai-access form')) {
         const role = form.elements['access[role]'];
-        const applyProfile = reset => {
+        const applyProfile = () => {
             for (const box of form.querySelectorAll('[data-level]')) {
                 box.disabled = Number(box.dataset.level) > role.selectedIndex;
-                if (reset) box.checked = !box.disabled && box.hasAttribute('data-default');
+                if (box.disabled) box.checked = false;
             }
         };
-        applyProfile(false);
-        role.addEventListener('change', () => applyProfile(true));
+        applyProfile();
+        role.addEventListener('change', applyProfile);
+        const preset = form.querySelector('[data-preset]');
+        form.querySelector('[data-apply]').addEventListener('click', () => {
+            if (!preset.value) return;
+            const tools = preset.value.split(',');
+            role.value = 'viewer';
+            applyProfile();
+            for (const box of form.querySelectorAll('[data-level]')) {
+                box.checked = !box.disabled && tools.includes(box.value);
+            }
+            preset.value = '';
+        });
         form.addEventListener('submit', event => {
             if (event.submitter?.value === 'revoke') return;
             const tools = [...form.querySelectorAll('[data-level]:checked')].map(box => box.value);
@@ -41,7 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const alert = form.querySelector('[role=alert]');
             let message = '';
             if (!tools.length) message = 'Marca almenys una eina.';
-            else if (tools.some(t => !t.startsWith('style/')) && !value('ids') && !value('categories'))
+            else if (form.querySelector('[data-scoped]:checked') && !value('ids') && !value('categories'))
                 message = 'Selecciona almenys un contingut o una categoria.';
             else if (tools.some(t => t.startsWith('fields/')) && !value('fields'))
                 message = 'Tria els camps o desmarca les eines de camps.';
