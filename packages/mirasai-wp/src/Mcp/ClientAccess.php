@@ -10,7 +10,7 @@ final class ClientAccess
     public const TARGET = 'post_id';
     private const READ = ['content/read', 'fields/list', 'seo/audit', 'seo/performance', 'seo/queries', 'seo/inspect', 'seo/compare', 'seo/opportunities'];
     public const STYLE = ['style/read','style/propose','style/history','style/revert'];
-    private const EDIT = [...self::STYLE, 'fields/update', 'template/element-list', 'template/element-update-props'];
+    private const EDIT = ['template/copy-blocks', ...self::STYLE, 'fields/update', 'template/element-list', 'template/element-update-props'];
     private const ADVANCED = ['template/element-move', 'content/update'];
 
     public static function ceiling(string $role): array
@@ -123,7 +123,7 @@ final class ClientAccess
             throw new \InvalidArgumentException('Choose content and, for field tools, explicit fields.');
         }
         foreach (['fields/update'=>'fields/list','template/element-update-props'=>'template/element-list',
-            'template/element-move'=>'template/element-list','content/update'=>'content/read'] as $write=>$read) {
+            'template/copy-blocks'=>'template/element-list','template/element-move'=>'template/element-list','content/update'=>'content/read'] as $write=>$read) {
             if ($grant->permits($write) && !$grant->permits($read)) {
                 throw new \InvalidArgumentException("Also select $read.");
             }

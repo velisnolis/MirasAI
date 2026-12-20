@@ -16,7 +16,7 @@ final class Editorial
         'changes/history' => 'List recent changes visible to you, newest first.',
         'changes/revert' => 'Create an inverse draft against the version written by this change. Review before applying.',
     ];
-    private const WRITES = ['fields/update','template/element-update-props','template/element-move','content/update'];
+    private const WRITES = ['template/copy-blocks','fields/update','template/element-update-props','template/element-move','content/update'];
 
     public static function mode(array $policy): string
     {
@@ -60,7 +60,8 @@ final class Editorial
             }
             $read = in_array($name,['access/me','changes/history','changes/preview'],true);
             $tools[] = [
-                'name'=>$name, 'description'=>self::DESCRIPTIONS[$name],
+                'name'=>$name, 'description'=>self::DESCRIPTIONS[$name] . ($name === 'changes/create' && $profile->permits('template/copy-blocks')
+                    ? ' For template/copy-blocks pass post_id, path (static panel or row with one panel), if_match from template/element-list and copies (1-12 objects). Each copy can override plain title, meta, content, link_text, link (HTTPS or site path), image (uploads path) and images (sibling image paths in order). Unspecified values are copied. HTML blocks are omitted. Show the preview before submitting.' : ''),
                 'inputSchema'=>['type'=>'object','properties'=>(object)$props,'required'=>array_keys($props),'additionalProperties'=>false],
                 'metadata'=>['risk_level'=>$read ? 'read' : 'guarded_write'],
                 'annotations'=>['readOnlyHint'=>$read],
@@ -184,7 +185,7 @@ final class Editorial
 
     private static function draft(ClientAccess $profile, string $tool, array $args, callable $execute, callable $node, ?string $reverts = null): array
     {
-        if (!in_array($tool,self::WRITES,true) || !$profile->target($tool,$args)
+        if (($reverts === null && array_key_exists('_remove',$args)) || !in_array($tool,self::WRITES,true) || !$profile->target($tool,$args)
             || array_intersect(array_keys($args),['dry_run','confirm_guarded_write','preview_token','include_element'])
             || !is_string($args['if_match'] ?? null)) return self::fail('invalid_proposal');
         $preview = $execute($tool,$args + ['dry_run'=>true]);
@@ -205,6 +206,15 @@ final class Editorial
             $row['before'] = $preview['before'];
             $row['after'] = $preview['after'];
             $inverse['value'] = $row['before'];
+        } elseif ($tool === 'template/copy-blocks') {
+            $row['path'] = $args['path'];
+            $row['before'] = $preview['before'];
+            $row['after'] = $preview['after'];
+            if (isset($args['_remove'])) {
+                unset($inverse['_remove']);
+            } else {
+                $inverse['_remove'] = array_column($preview['after'],'path');
+            }
         } elseif ($tool === 'content/update') {
             $key = array_key_first($preview['changes']);
             $row += $preview['changes'][$key];

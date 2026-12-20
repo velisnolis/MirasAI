@@ -22,6 +22,7 @@ final class ClientPanel
         'fields/update'=>'Modificar els camps seleccionats',
         'template/element-list'=>'Consultar el Builder',
         'template/element-update-props'=>'Editar text i titulars del Builder',
+        'template/copy-blocks'=>'Duplicar panells i files amb un panell i imatges (sense blocs HTML)',
         'template/element-move'=>'Moure elements dins del mateix contingut',
         'content/update'=>'Publicar o retirar pàgines o articles compatibles',
     ];
@@ -143,7 +144,7 @@ final class ClientPanel
                     if (!str_starts_with($tool, $group.'/')) continue;
                     $level = in_array($tool, ClientAccess::ceiling('viewer'), true) ? 0 :
                         (in_array($tool, ClientAccess::ceiling('editor'), true) ? 1 : 2);
-                    $default = !in_array($group, ['fields','style'], true);
+                    $default = $tool !== 'template/copy-blocks' && !in_array($group, ['fields','style'], true);
                     $checked = $id ? in_array($tool, $p['tools'], true) : $default && !$level;
                     echo '<label><input type="checkbox" name="access[tools][]" value="'.$tool.'" data-level="'.$level.'"'.
                         ($default ? ' data-default' : '').($checked ? ' checked' : '').'> '.$label.

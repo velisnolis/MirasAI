@@ -166,7 +166,12 @@ class McpHandler
             return $this->errorResponse(-32602, 'Tool unavailable for this credential.');
         }
 
-        $tool = $this->registry->get($toolName);
+        if ($editorial && $profile instanceof ClientAccess && $toolName === 'template/copy-blocks') {
+            require_once __DIR__ . '/../Tool/EditorialCopies.php';
+            $tool = new \Mirasai\WordPress\Tool\EditorialCopies();
+        } else {
+            $tool = $this->registry->get($toolName);
+        }
         if ($tool === null) {
             return $this->errorResponse(-32602, "Unknown tool: {$toolName}");
         }
