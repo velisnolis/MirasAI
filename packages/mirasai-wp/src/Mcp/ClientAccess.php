@@ -8,9 +8,13 @@ namespace Mirasai\WordPress\Mcp;
 final class ClientAccess
 {
     public const TARGET = 'post_id';
-    private const READ = ['content/read', 'fields/list', 'seo/audit', 'seo/performance', 'seo/queries', 'seo/inspect', 'seo/compare', 'seo/opportunities'];
+    public const GLOBAL_READS = [
+        'menu/item-list', 'template/list', 'template/read', 'template/style-read', 'system/info', 'system/diagnose',
+    ];
+    private const READ = [...self::GLOBAL_READS, 'template/element-list', 'template/element-read',
+        'style/read', 'content/list', 'content/read', 'fields/list', 'seo/audit', 'seo/performance', 'seo/queries', 'seo/inspect', 'seo/compare', 'seo/opportunities'];
     public const STYLE = ['style/read','style/propose','style/history','style/revert'];
-    private const EDIT = [...self::STYLE, 'fields/update', 'template/element-list', 'template/element-update-props'];
+    private const EDIT = ['style/propose', 'style/history', 'style/revert', 'fields/update', 'template/element-update-props'];
     private const ADVANCED = ['template/element-move', 'content/update'];
 
     public static function ceiling(string $role): array
@@ -65,6 +69,32 @@ final class ClientAccess
         return is_int($id) && $id > 0 ? $id : null;
     }
 
+    public static function readSchema(string $name, array $schema): array
+    {
+        if (in_array($name, ['template/element-list','template/element-read'], true)) {
+            unset($schema['properties']['key'], $schema['properties']['module_id'], $schema['properties']['widget_id']);
+            $schema['required'] = array_values(array_unique([...($schema['required'] ?? []), self::TARGET]));
+            $schema['properties'][self::TARGET]['description'] = 'An authorized content ID.';
+        }
+        if ($name === 'template/read') {
+            unset($schema['properties']['since'], $schema['properties']['widget_id']);
+        }
+        if ($name === 'template/list') {
+            $schema['properties']['storages']['items']['enum'] = ['template', 'post'];
+            $schema['properties']['storages']['description'] = 'Defaults to templates. Posts require content access.';
+        }
+        if ($name === 'content/read') {
+            unset($schema['properties']['include_meta_values']);
+        }
+        if ($name !== 'content/list') {
+            return $schema;
+        }
+        return ['type'=>'object', 'additionalProperties'=>false, 'properties'=>[
+            'limit'=>['type'=>'integer', 'minimum'=>1, 'maximum'=>100, 'default'=>20],
+            'post_type'=>['type'=>'string', 'enum'=>['page','post'], 'default'=>'page'],
+        ]];
+    }
+
     public function filter(string $tool, array $result): array
     {
         if (isset($result['error'])) {
@@ -85,13 +115,29 @@ final class ClientAccess
                 'id', 'title', 'action', 'dry_run', 'would_change', 'changes', 'etag', 'old_etag', 'new_etag',
             ]));
         }
+        if ($tool === 'template/style-read') {
+            return array_intersect_key($result, array_flip(['active','overrides','compiled_css','compiled_css_status','etag']));
+        }
+        if ($tool === 'template/read') {
+            return array_intersect_key($result, array_flip(['key','storage','id','name','label','mode','layout','tree','bindings','etag']));
+        }
+        if ($tool === 'system/info' || $tool === 'system/diagnose') {
+            $theme = $result['yootheme'] ?? $result['services']['yootheme'] ?? [];
+            return [
+                'mirasai_version' => $result['mirasai_version'] ?? null,
+                'cms_version' => $result['cms_version'] ?? $result['wordpress']['version'] ?? null,
+                'php_version' => $result['php_version'] ?? $result['php']['version'] ?? null,
+                'yootheme' => array_intersect_key($theme, array_flip(['installed','active','version'])),
+            ];
+        }
         if ($tool === 'content/read') {
-            if (!empty($result['has_yootheme_builder'])) {
+            if (!empty($result['has_yootheme_builder']) && !$this->permits('template/read')) {
                 unset($result['content'], $result['introtext'], $result['fulltext']);
             }
             return array_intersect_key($result, array_flip([
                 'id', 'title', 'state', 'status', 'etag', 'language', 'has_yootheme_builder',
                 'introtext', 'fulltext', 'content', 'excerpt', 'modified',
+                ...($this->permits('template/read') ? ['yootheme_layout','yootheme_layout_summary'] : []),
             ]));
         }
         return $result;
@@ -118,7 +164,7 @@ final class ClientAccess
                 }
             }
         }
-        if ((array_diff($config['tools'], self::STYLE) && !$config['ids'] && !$config['categories']) ||
+        if ((array_diff($config['tools'], self::STYLE, self::GLOBAL_READS) && !$config['ids'] && !$config['categories']) ||
             (!$config['fields'] && ($grant->permits('fields/list') || $grant->permits('fields/update')))) {
             throw new \InvalidArgumentException('Choose content and, for field tools, explicit fields.');
         }
@@ -160,6 +206,28 @@ final class ClientAccess
 
     public function allowed(string $tool, array $args, \Mirasai\WordPress\Tool\ToolRegistry $registry): bool
     {
+        if (!$this->permits($tool)) {
+            return false;
+        }
+        if ($tool === 'content/list') {
+            $limit = $args['limit'] ?? 20;
+            return is_int($limit) && $limit >= 1 && $limit <= 100
+                && in_array($args['post_type'] ?? 'page', ['post','page'], true);
+        }
+        if ($tool === 'template/list') {
+            $storages = $args['storages'] ?? ['template'];
+            return is_array($storages) && $storages && !array_diff($storages, ['template','post']);
+        }
+        if ($tool === 'template/read' && array_key_exists('key', $args)) {
+            return is_string($args['key']) && trim($args['key']) !== ''
+                && !array_diff(array_keys($args), ['key','mode']);
+        }
+        if ($tool !== 'template/read' && in_array($tool, self::GLOBAL_READS, true)) {
+            return true;
+        }
+        if ($tool === 'template/read' && array_diff(array_keys($args), [self::TARGET,'mode'])) {
+            return false;
+        }
         $id = $this->target($tool, $args);
         if (!$id || !ClientStore::allows($this, $id, $tool)) {
             return false;

@@ -6,8 +6,32 @@ namespace Mirasai\WordPress\Mcp;
 /** The CMS dashboard checks administrator privileges and CSRF before passing a submission here. */
 final class ClientPanel
 {
+    private const GLOBAL_READS = [
+        'menu/item-list'=>'Llistar elements dels menús',
+        'template/list'=>'Llistar plantilles',
+        'template/read'=>'Llegir plantilles globals i dissenys dels continguts autoritzats',
+        'template/style-read'=>'Llegir el LESS i el CSS del web',
+        'system/info'=>'Consultar informació del sistema',
+        'system/diagnose'=>'Consultar el diagnòstic del sistema',
+    ];
+
+    private const SCOPED_READS = [
+        'content/list'=>'Llistar continguts autoritzats',
+        'template/element-list'=>'Llistar elements del Builder',
+        'template/element-read'=>'Llegir un element del Builder',
+    ];
+
+    private const PRESETS = [
+        'Client editorial'=>['content/list','content/read','template/element-list','template/element-read'],
+        'SEO'=>['content/list','content/read','seo/audit','seo/performance','seo/queries','seo/inspect','seo/compare','seo/opportunities'],
+        'Dissenyador'=>['template/element-list','template/element-read','style/read'],
+        'Manteniment de només lectura (global)'=>['system/info','system/diagnose'],
+    ];
+
     private const LABELS = [
-        'style/read'=>'Consultar colors globals',
+        ...self::SCOPED_READS,
+        ...self::GLOBAL_READS,
+        'style/read'=>'Consultar només els colors indicats',
         'style/propose'=>'Proposar colors amb aprovació interna obligatòria',
         'style/history'=>'Consultar propostes d’estil pròpies',
         'style/revert'=>'Proposar la reversió d’un estil',
@@ -20,7 +44,6 @@ final class ClientPanel
         'content/read'=>'Llegir contingut',
         'fields/list'=>'Consultar els camps seleccionats',
         'fields/update'=>'Modificar els camps seleccionats',
-        'template/element-list'=>'Consultar el Builder',
         'template/element-update-props'=>'Editar text i titulars del Builder',
         'template/element-move'=>'Moure elements dins del mateix contingut',
         'content/update'=>'Publicar o retirar pàgines o articles compatibles',
@@ -135,23 +158,35 @@ final class ClientPanel
                 echo '<option value="' . $mode . '"' . (($p['mode'] ?? '') === $mode ? ' selected' : '') . '>' . $label . '</option>';
             }
             echo '</select></label></div><h3>Eines permeses</h3>';
-            echo '<p>Canviar de perfil restableix la selecció. Pots ajustar-la abans de desar. Els permisos del web continuen vigents.</p>';
+            echo '<p>Canviar de perfil desmarca les eines incompatibles. Els permisos del web continuen vigents.</p>';
+            echo '<p>Aplicar una plantilla substitueix les eines marcades i selecciona el perfil Consulta. Revisa els permisos abans de desar.</p>';
+            echo '<div class="access-actions"><label>Plantilla de permisos <select data-preset><option value="">Tria una plantilla…</option>';
+            foreach (self::PRESETS as $title=>$tools) {
+                echo '<option value="'.implode(',', $tools).'">'.$title.'</option>';
+            }
+            echo '</select></label><button type="button" class="button btn btn-outline-secondary" data-apply>Aplica la plantilla</button></div>';
             echo '<div class="access-grid access-tools">';
-            foreach (['content'=>'Contingut','template'=>'Builder','seo'=>'SEO','fields'=>'Camps','style'=>'Colors globals'] as $group=>$title) {
+            foreach (['content'=>'Contingut','template'=>'Builder','seo'=>'SEO','fields'=>'Camps','style'=>'Colors globals','global'=>'Lectures globals'] as $group=>$title) {
                 echo '<fieldset><legend>'.$title.'</legend>';
+                if ($group === 'global') {
+                    echo '<p><strong>Atenció. Cada permís dona accés a dades de tot el web, fora de les categories i exclusions.</strong> La lectura de plantilles per ID de contingut continua limitada a l’abast autoritzat.</p>';
+                }
                 foreach (self::LABELS as $tool=>$label) {
-                    if (!str_starts_with($tool, $group.'/')) continue;
+                    $global = isset(self::GLOBAL_READS[$tool]);
+                    if ($global ? $group !== 'global' : !str_starts_with($tool, $group.'/')) continue;
+                    $optionalRead = $global || isset(self::SCOPED_READS[$tool]) || $tool === 'style/read';
                     $level = in_array($tool, ClientAccess::ceiling('viewer'), true) ? 0 :
                         (in_array($tool, ClientAccess::ceiling('editor'), true) ? 1 : 2);
-                    $default = !in_array($group, ['fields','style'], true);
-                    $checked = $id ? in_array($tool, $p['tools'], true) : $default && !$level;
+                    $default = !$optionalRead && !$level && $group !== 'fields';
+                    $checked = $id ? in_array($tool, $p['tools'], true) : $default;
                     echo '<label><input type="checkbox" name="access[tools][]" value="'.$tool.'" data-level="'.$level.'"'.
-                        ($default ? ' data-default' : '').($checked ? ' checked' : '').'> '.$label.
+                        ($global || $group === 'style' ? '' : ' data-scoped').
+                        ($checked ? ' checked' : '').'> '.$label.
                         ($level ? ' · '.array_values($roles)[$level] : '').'</label>';
                 }
                 echo '</fieldset>';
             }
-            echo '</div><h3>Abast del contingut</h3><p>Tria continguts o categories. Les exclusions tenen prioritat. Si actives eines de camps, tria també els camps.</p>';
+            echo '</div><h3>Abast del contingut</h3><p>Tria continguts o categories excepte si només actives lectures globals o eines de color. Les exclusions tenen prioritat. Si actives eines de camps, tria també els camps.</p>';
             echo '<div class="access-grid">';
             foreach (['ids'=>'Continguts','categories'=>'Categories','exclude'=>'Continguts exclosos','fields'=>'Camps'] as $key=>$label) {
                 self::picker($key, $label, $p[$key] ?? []);

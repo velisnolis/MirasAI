@@ -139,11 +139,25 @@ An administrator opens **Accessos i permisos de clients** in MirasAI on the targ
 
 | Role ceiling | Additional tools available for selection |
 | --- | --- |
-| Consulta | `content/read`, `fields/list` |
-| Editor | `fields/update`, `template/element-list`, `template/element-update-props` for plain text in text and headline nodes |
+| Consulta | Scoped content, fields, SEO, Builder and selected colors. Each global read requires an explicit grant. |
+| Editor | Color proposals, history and reversal, `fields/update`, `template/element-update-props` for plain text in text and headline nodes |
 | Avançat | `template/element-move` within the same layout, `content/update` for publication status on WordPress pages or Joomla articles |
 
-Select the corresponding read tool for each write. Choose explicit content IDs or direct categories. Either match qualifies, exclusions always win. Category grants include future content in the category. Field tools require explicit ACF field keys or Joomla field IDs. Native account permissions still apply at execution, including Joomla field permissions. Changes to live pages may be visible immediately. A Builder write needs no separate publication step.
+Existing grants keep their saved tool selections. The editorial, SEO, designer and maintenance presets select Consulta and replace the checked tools only when applied. The maintenance preset selects only system information and diagnosis. Review the selection and scope before saving. Changing roles clears incompatible selections.
+
+Choose explicit content IDs or direct categories for scoped tools. Either match qualifies, exclusions always win and native permissions still apply. Category grants include future content in the category. Select the corresponding read tool for each write.
+
+- `content/list` accepts a limit from 1 to 100 (default 20). WordPress lists published pages by default or published posts with `post_type=post`. Joomla lists authorized articles. Only the returned rows count. The list excludes translation associations and private metadata.
+- `content/read` accepts an authorized ID. Builder content is omitted unless the grant also includes `template/read`. For fields, select `fields/list` and explicit ACF keys or Joomla field IDs.
+- `template/element-list` and `template/element-read` inspect an authorized `article_id` or `post_id`. Global keys, modules and widgets are unavailable through these scoped tools.
+- `style/read` exposes only the selected global color overrides. Specify 1 to 20 permitted variables. It does not expose the stylesheet.
+- SEO tools remain scoped to authorized content IDs.
+
+**Site-wide grants** can disclose information outside the selected content. Grant each separately. Use `menu/item-list` for navigation, `template/list` for global templates and `template/read` for a template key. WordPress can also list post layouts when explicitly requested with `storages` and read a layout by `post_id`. Post access checks still apply. `system/info` and `system/diagnose` return a restricted version and theme summary.
+
+`template/style-read` grants site-wide style access. With `include_custom_less=true`, it returns custom Less and attempts to read compiled CSS (up to 2 MiB of UTF-8 from the active theme). Inspect `compiled_css_status` before using the value. Inactive YOOtheme returns `yootheme_inactive`. Reading the stylesheet does not compile it.
+
+Check `access/me` and `tools/list` on each host. Successful delegated calls and discovery return the assigned role in `result.profile` (`viewer` for Consulta). Callers must still check errors and the actual tool selection. The manual credential uses the existing `mcl1.` format. No additional site token is needed.
 
 Use the same HTTPS token headers as the restricted profiles above. Give a client a dedicated router registry, one site and a separate credential source. Keep the technical registry and its secrets outside the client's environment.
 
