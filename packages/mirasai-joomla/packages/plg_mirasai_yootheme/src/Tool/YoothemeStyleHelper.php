@@ -304,6 +304,24 @@ class YoothemeStyleHelper
         return $meta;
     }
 
+    /** Inspect the expected file on disk without loading the Customizer or requesting the public site. */
+    private function cssVersion(string $file, ?string $version): array
+    {
+        $state = ['file' => $this->relativeToRoot($file), 'compiled_version' => null];
+        if (!is_file($file)) {
+            return $state + ['status' => 'missing'];
+        }
+
+        $header = is_readable($file) ? (string) file_get_contents($file, false, null, 0, 160) : '';
+        if (!preg_match('/YOOtheme Pro v([\w.\-]+)/', $header, $match)) {
+            return $state + ['status' => 'unknown'];
+        }
+
+        $state['compiled_version'] = $match[1];
+        $state['status'] = !$version ? 'unknown' : ($match[1] === $version ? 'current' : 'outdated');
+        return $state;
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -315,12 +333,20 @@ class YoothemeStyleHelper
             ? $dir . '/theme.' . $templateStyleId . '.css'
             : '';
 
+        $version = $this->themeVersion();
+        $expected = $file ?: $dir . '/theme.css';
+        $files = [
+            'ltr' => $this->cssVersion($expected, $version),
+            'rtl' => $this->cssVersion(substr($expected, 0, -4) . '.rtl.css', $version),
+            'theme_version' => $version,
+        ];
+
         if ($file === '' || !is_file($file)) {
             $file = $dir . '/theme.css';
         }
 
         if (!is_file($file)) {
-            return [
+            return $files + [
                 'present' => false,
                 'file' => null,
                 'stale_version' => null,
@@ -341,16 +367,14 @@ class YoothemeStyleHelper
         $mtime = (int) filemtime($file);
         $newest = $this->newestSourceMtime();
 
-        return [
+        return $files + [
             'present' => true,
             'file' => $this->relativeToRoot($file),
             'bytes' => (int) filesize($file),
             'mtime' => gmdate('c', $mtime),
             'compiled_at' => $compiledAt,
             'compiled_version' => $compiledVersion,
-            'theme_version' => $this->themeVersion(),
-            'stale_version' => $compiledVersion !== null
-                && $compiledVersion !== $this->themeVersion(),
+            'stale_version' => $compiledVersion !== null && $version ? $compiledVersion !== $version : null,
             'stale_sources' => $newest['mtime'] !== null && $newest['mtime'] > $mtime,
             'freshness_method' => 'broad_less_mtime_heuristic',
             'freshness_caveat' => 'stale_sources ignores Style config (less/custom_less). A false value does not mean the CSS matches the stored config.',

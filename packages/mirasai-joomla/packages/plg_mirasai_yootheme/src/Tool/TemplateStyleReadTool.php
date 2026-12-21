@@ -100,6 +100,14 @@ class TemplateStyleReadTool extends AbstractTool
             return ['No compiled stylesheet found. The site has no Style CSS to serve.'];
         }
 
+        foreach (['ltr', 'rtl'] as $direction) {
+            $state = $compiled[$direction];
+            if ($state['status'] !== 'current') {
+                $warnings[] = sprintf('Expected %s CSS %s: %s. Opening the Customizer may regenerate CSS.',
+                    strtoupper($direction), $state['file'], $state['status']);
+            }
+        }
+
         if (($compiled['stale_sources'] ?? false) === true) {
             $warnings[] = sprintf(
                 'The compiled CSS predates its own Less sources (newest: %s at %s). YOOtheme compiles in the browser, so the site keeps serving the older CSS until the customizer is opened and saved, or the style is recompiled.',

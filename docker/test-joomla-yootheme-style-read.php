@@ -118,6 +118,14 @@ checkJoomlaStyle(
     'compiled CSS uses the Joomla template style id',
     $compiled['file'] === 'templates/yootheme/css/theme.12.css'
 );
+checkJoomlaStyle('missing RTL is distinct from unknown version', ($compiled['rtl']['status'] ?? null) === 'missing');
+file_put_contents($theme . '/css/theme.12.rtl.css', '.bare{}');
+checkJoomlaStyle('unversioned RTL is unknown', $helper->compiledState(12)['rtl']['status'] === 'unknown');
+unlink($theme . '/css/theme.12.rtl.css');
+rename($theme . '/css/theme.12.css', $theme . '/css/theme.css');
+$fallback = $helper->compiledState(12);
+checkJoomlaStyle('generic fallback cannot hide missing numbered CSS', $fallback['present'] && $fallback['ltr']['status'] === 'missing');
+rename($theme . '/css/theme.css', $theme . '/css/theme.12.css');
 checkJoomlaStyle('compiled CSS version drift is detected', $compiled['stale_version'] === true);
 checkJoomlaStyle('compiled CSS source drift is detected', $compiled['stale_sources'] === true);
 checkJoomlaStyle(

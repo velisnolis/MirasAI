@@ -131,6 +131,16 @@ export async function previewStyle({
     include_imports: true,
   });
 
+  if (sources.filename && typeof sources.imports?.[sources.filename] !== 'string') {
+    return {
+      ok: false,
+      stage: 'baseline',
+      code: 'missing_style_entry',
+      theme_version: sources.compiled?.theme_version ?? null,
+      error: `Missing Less entry in the host import tree: ${sources.filename}`,
+    };
+  }
+
   const workerPath = typeof sources?.compile_contract?.worker === 'string'
     ? sources.compile_contract.worker
     : LEGACY_WORKER_PATH;
@@ -204,6 +214,7 @@ export async function previewStyle({
     return {
       ok: false,
       stage: 'baseline',
+      theme_version: sources.compiled?.theme_version ?? null,
       error: 'The style fails to compile as currently configured, so a patch cannot be previewed against it.',
       errors: baseline.errors,
     };
@@ -226,6 +237,7 @@ export async function previewStyle({
     return {
       ok: false,
       stage: 'candidate',
+      theme_version: sources.compiled?.theme_version ?? null,
       error: 'The patch does not compile. Nothing has been changed.',
       errors: candidate.errors,
       requested_vars: Object.keys(vars),
@@ -249,8 +261,10 @@ export async function previewStyle({
       id: sources.style_id,
       variation: activeVariation,
       is_active_style: sources.is_active_style === true,
+      simulation_only: sources.is_active_style === false,
     },
     compile: {
+      theme_version: sources.compiled?.theme_version ?? null,
       errors: candidate.errors,
       duration_ms: candidate.duration_ms,
       import_count: sources.import_count,
@@ -515,7 +529,10 @@ export async function verifyCompiledStyle({ client, siteUrl, includeCss = false,
   const staleSources = typeof compiled.stale_sources === 'boolean' ? compiled.stale_sources : null;
   const staleVersion = typeof compiled.stale_version === 'boolean' ? compiled.stale_version : null;
   const freshnessKnown = staleSources !== null && staleVersion !== null;
-  const fresh = freshnessKnown ? staleSources === false && staleVersion === false : null;
+  const states = [compiled.ltr, compiled.rtl].filter(Boolean).map(file => file.status);
+  const stale = staleSources === true || staleVersion === true || states.includes('outdated');
+  const complete = freshnessKnown && states.every(status => status === 'current');
+  const fresh = stale ? false : complete ? true : null;
 
   return {
     ok: true,
@@ -532,6 +549,8 @@ export async function verifyCompiledStyle({ client, siteUrl, includeCss = false,
       why: 'The served file carries a version header and locally stored @font-face rules that replace the compiler\'s Google Fonts @import. Both are added on the host after compilation, so it is normally larger. Judge freshness by stale_sources and stale_version.',
     },
     served: {
+      ltr: compiled.ltr ?? null,
+      rtl: compiled.rtl ?? null,
       file: compiled.file ?? null,
       bytes: compiled.bytes ?? null,
       compiled_at: compiled.compiled_at ?? null,

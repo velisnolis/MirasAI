@@ -243,6 +243,8 @@ check('style-read parses the declared variations', count($flow['variations'] ?? 
 check('style-read names a variation', ($flow['variations'][0]['name'] ?? '') === 'White Pink');
 check('style-read reports the style source directory', ($flow['source'] ?? '') === 'theme');
 
+check('missing RTL is distinct from unknown version', ($read['compiled']['rtl']['status'] ?? null) === 'missing');
+check('numbered LTR is outdated', $read['compiled']['ltr']['status'] === 'outdated');
 check('style-read detects CSS older than its Less sources', ($read['compiled']['stale_sources'] ?? null) === true);
 check('style-read detects a CSS compiled by an older YOOtheme', ($read['compiled']['stale_version'] ?? null) === true);
 check('style-read does not claim config staleness is detectable', ($read['compiled']['stale_config_detectable'] ?? true) === false);

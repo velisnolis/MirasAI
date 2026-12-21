@@ -380,6 +380,10 @@ async function callRouterTool(registry, clientFactory, params) {
         error: caught instanceof Error ? caught.message : String(caught),
         code: caught?.code ?? 'style_tool_failed',
         site_id: site.site_id,
+        ...(caught?.code === 'no_style' ? {
+          available_styles: caught.host_result?.available_styles ?? [],
+          theme_version: caught.host_result?.theme_version ?? null,
+        } : {}),
         ...(typeof caught?.expected_sha256 === 'string' ? { expected_sha256: caught.expected_sha256 } : {}),
         ...(typeof caught?.observed_sha256 === 'string' ? { observed_sha256: caught.observed_sha256 } : {}),
       }, true);

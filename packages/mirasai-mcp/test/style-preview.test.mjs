@@ -271,7 +271,8 @@ test('style-verify separates tool success from served freshness', async () => {
         structuredContent: {
           compiled: {
             bytes: 10,
-            stale_sources: true,
+            rtl: { status: 'outdated' },
+            stale_sources: false,
             stale_version: false,
             freshness_method: 'broad_less_mtime_heuristic',
           },
@@ -290,6 +291,7 @@ test('style-verify separates tool success from served freshness', async () => {
 
   assert.equal(result.ok, true);
   assert.equal(result.fresh, false);
+  assert.equal(result.served.rtl.status, 'outdated');
   assert.equal(result.verification.content_compared, false);
   assert.equal(result.served.freshness_method, 'broad_less_mtime_heuristic');
 });
@@ -844,4 +846,17 @@ test('style-update preserves host evidence when the write reply reports a post-s
   assert.equal(result.write_state, 'saved');
   assert.equal(result.host.new_etag, 'etag-after');
   assert.equal(result.verification_state, 'not_verified');
+});
+
+test('a missing Less entry identifies the file and version before loading a worker', async () => {
+  const client = {
+    async callTool(name) {
+      assert.equal(name, 'template/style-sources');
+      return { filename: 'dialog.less', imports: {}, compiled: { theme_version: '5.1.0-beta.1' } };
+    },
+  };
+  const result = await previewStyle({ client });
+  assert.equal(result.code, 'missing_style_entry');
+  assert.match(result.error, /dialog\.less/);
+  assert.equal(result.theme_version, '5.1.0-beta.1');
 });

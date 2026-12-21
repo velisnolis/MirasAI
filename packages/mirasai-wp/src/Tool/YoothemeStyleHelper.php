@@ -344,6 +344,24 @@ class YoothemeStyleHelper
         return $meta;
     }
 
+    /** Inspect the expected file on disk without loading the Customizer or requesting the public site. */
+    private function cssVersion(string $file, ?string $version): array
+    {
+        $state = ['file' => $this->relativeToRoot($file), 'compiled_version' => null];
+        if (!is_file($file)) {
+            return $state + ['status' => 'missing'];
+        }
+
+        $header = is_readable($file) ? (string) file_get_contents($file, false, null, 0, 160) : '';
+        if (!preg_match('/YOOtheme Pro v([\w.\-]+)/', $header, $match)) {
+            return $state + ['status' => 'unknown'];
+        }
+
+        $state['compiled_version'] = $match[1];
+        $state['status'] = !$version ? 'unknown' : ($match[1] === $version ? 'current' : 'outdated');
+        return $state;
+    }
+
     /**
      * State of the compiled CSS, including whether it has fallen behind.
      *
@@ -362,6 +380,14 @@ class YoothemeStyleHelper
         $dir = $this->themeDir() . '/css';
         $file = $dir . '/theme.' . $themeId . '.css';
 
+        $version = $this->themeVersion();
+        $expected = $file ?: $dir . '/theme.css';
+        $files = [
+            'ltr' => $this->cssVersion($expected, $version),
+            'rtl' => $this->cssVersion(substr($expected, 0, -4) . '.rtl.css', $version),
+            'theme_version' => $version,
+        ];
+
         if (!is_file($file)) {
             $file = $dir . '/theme.css';
         }
@@ -369,7 +395,7 @@ class YoothemeStyleHelper
         if (!is_file($file)) {
             $configFreshness = $this->configFreshness($this->loadConfig());
 
-            return [
+            return $files + [
                 'present' => false,
                 'file' => null,
                 'stale_version' => null,
@@ -390,15 +416,14 @@ class YoothemeStyleHelper
         $newest = $this->newestSourceMtime();
         $configFreshness = $this->configFreshness($this->loadConfig());
 
-        return [
+        return $files + [
             'present' => true,
             'file' => $this->relativeToRoot($file),
             'bytes' => (int) filesize($file),
             'mtime' => gmdate('c', $mtime),
             'compiled_at' => $compiledAt,
             'compiled_version' => $compiledVersion,
-            'theme_version' => $this->themeVersion(),
-            'stale_version' => $compiledVersion !== null && $compiledVersion !== $this->themeVersion(),
+            'stale_version' => $compiledVersion !== null && $version ? $compiledVersion !== $version : null,
             'stale_sources' => $newest['mtime'] !== null && $newest['mtime'] > $mtime,
             'freshness_method' => 'broad_less_mtime_heuristic',
             'freshness_caveat' => 'stale_sources ignores Style config and only compares Less mtimes. config_freshness proves config drift when the current CSS still matches a router-controlled compile; external CSS changes are conservatively unknown.',

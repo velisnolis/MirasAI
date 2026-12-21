@@ -24,7 +24,7 @@ final class YoothemeElementSchemaSource
      * components: type => title, description and synonyms; allowed_children: type => the allowedChildren of its
      * schema (null, true, ['enum' => types] or ['not' => ['enum' => types]]). null when there are no schemas.
      *
-     * @return array{components: array<string, array<string, mixed>>, allowed_children: array<string, mixed>}|null
+     * @return array{components: array<string, array<string, mixed>>, allowed_children: array<string, mixed>, props: array<string, array>}|null
      */
     public static function load(): ?array
     {
@@ -37,7 +37,7 @@ final class YoothemeElementSchemaSource
 
     /**
      * @param object $schemas a YOOtheme\Builder\ElementSchemas
-     * @return array{components: array<string, array<string, mixed>>, allowed_children: array<string, mixed>}|null
+     * @return array{components: array<string, array<string, mixed>>, allowed_children: array<string, mixed>, props: array<string, array>}|null
      */
     public static function fromSchemas(object $schemas): ?array
     {
@@ -72,17 +72,21 @@ final class YoothemeElementSchemaSource
 
         $blobs = $schemas->blobs(array_values($hashes));
         $allowedChildren = [];
+        $props = [];
 
         foreach ($hashes as $type => $hash) {
             $schema = json_decode((string) ($blobs[$hash] ?? ''), true);
+            if (is_array($schema['properties']['props']['properties'] ?? null)) {
+                $props[$type] = $schema['properties']['props']['properties'];
+            }
             $allowedChildren[$type] = is_array($schema) ? ($schema['allowedChildren'] ?? null) : null;
         }
 
-        return ['components' => $components, 'allowed_children' => $allowedChildren];
+        return ['components' => $components, 'allowed_children' => $allowedChildren, 'props' => $props];
     }
 
     /**
-     * @return array{components: array<string, array<string, mixed>>, allowed_children: array<string, mixed>}|null
+     * @return array{components: array<string, array<string, mixed>>, allowed_children: array<string, mixed>, props: array<string, array>}|null
      */
     private static function read(): ?array
     {
@@ -104,9 +108,12 @@ final class YoothemeElementSchemaSource
             // As YOOtheme's own ElementSchemaController builds them: the types as serialized for the customizer
             $types = json_decode((string) json_encode($builder->getTypes()), true);
 
-            return self::fromSchemas(
-                new \YOOtheme\Builder\ElementSchemas(is_array($types) ? $types : [], (string) $config('app.platform'))
-            );
+            $args = [is_array($types) ? $types : [], (string) $config('app.platform')];
+            if (is_callable([\YOOtheme\Builder\ElementSchemas::class, 'customizerPanels'])) {
+                $args[] = \YOOtheme\Builder\ElementSchemas::customizerPanels($config);
+            }
+
+            return self::fromSchemas(new \YOOtheme\Builder\ElementSchemas(...$args));
         } catch (\Throwable $exception) {
             return null;
         }

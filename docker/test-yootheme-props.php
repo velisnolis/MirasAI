@@ -62,6 +62,15 @@ $validators = [
 ];
 
 foreach ($validators as $host => $validator) {
+    $range = ['grid_parallax' => ['type' => 'range', 'attrs' => ['type' => 'number', 'min' => 0, 'max' => 600, 'step' => 10]]];
+    foreach ([0, 20, '', null, ['source' => 'item']] as $value) {
+        check("$host: numeric, cleared, removed or bound value", $validator::validate('grid', $range, ['grid_parallax' => $value]), null);
+    }
+    foreach (['bad', true, -10, 610, 11] as $value) {
+        check("$host: invalid numeric delta", $validator::validate('grid', $range, ['grid_parallax' => $value])['code'] ?? null, 'invalid_prop_value');
+    }
+    check("$host: expression field", $validator::validate('grid', ['width' => ['type' => 'text']], ['width' => 'calc(100% - 1px)']), null);
+
     // The case from the backlog: padding_bottom has no "medium".
     $rejection = $validator::validate('section', $sectionFields, ['padding_bottom' => 'medium']);
 

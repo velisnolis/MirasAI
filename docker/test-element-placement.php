@@ -127,13 +127,14 @@ foreach ([
                     'broken' => ['title' => 'No hash'],
                 ]]),
                 'h1' => json_encode(['allowedChildren' => ['enum' => ['column']]]),
-                'h2' => json_encode(['title' => 'Headline']),
+                'h2' => json_encode(['title' => 'Headline', 'properties' => ['props' => ['properties' => ['parallax_x' => ['type' => 'string']]]]]),
             ];
 
             return array_intersect_key($all, array_flip($hashes));
         }
     };
     $read = $S::fromSchemas($schemas);
+    check(($read['props']['headline']['parallax_x']['type'] ?? null) === 'string', "$host: subpanel properties survive the schema manifest");
     check(($read['allowed_children'] ?? null) === ['row' => ['enum' => ['column']], 'headline' => null], "$host: each type maps to its allowedChildren");
     check(($read['components']['headline'] ?? null) === ['type' => 'headline', 'title' => 'Headline', 'description' => 'A heading.', 'synonyms' => ['title']], "$host: a component keeps its title, description and string synonyms");
     check(($read['components']['row'] ?? null) === ['type' => 'row', 'title' => 'Row'] && !isset($read['components']['broken']), "$host: empty fields are left out and an entry without a hash is skipped");

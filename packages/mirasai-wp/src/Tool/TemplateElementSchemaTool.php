@@ -50,10 +50,19 @@ class TemplateElementSchemaTool extends AbstractTool
         $definition = $helper->loadElementDefinition($type);
 
         if (isset($definition['error'])) {
+            if (($definition['code'] ?? null) === 'element_schema_not_found') {
+                $definition['suggestions'] = $this->suggestions($type);
+            }
             return $definition;
         }
 
         $fields = $this->summarizeFields($definition['fields'] ?? []);
+        if (class_exists(YoothemeElementSchemaSource::class)) {
+            $props = YoothemeElementSchemaSource::load()['props'][$type] ?? [];
+            if ($props !== []) {
+                $fields = $this->mergeBuilderFields($fields, $props);
+            }
+        }
         $sourceFields = array_values(array_filter(
             $fields,
             static fn(array $field): bool => !empty($field['source'])
@@ -202,5 +211,50 @@ class TemplateElementSchemaTool extends AbstractTool
         }
 
         return $value;
+    }
+
+    private function suggestions(string $type): array
+    {
+        if (!class_exists(YoothemeElementCatalog::class)) {
+            return [];
+        }
+
+        return array_column(YoothemeElementCatalog::fromInstalledBuilder()?->search($type, 5) ?? [], 'type');
+    }
+
+    /** Keep local source/enable metadata and supplement it with the installed Builder's property constraints. */
+    private function mergeBuilderFields(array $fields, array $props): array
+    {
+        $merged = [];
+        foreach ($fields as $field) {
+            $name = $field['name'];
+            if (($field['type'] ?? '') === 'button-panel' || (str_starts_with($name, '_') && str_ends_with($name, '_button') && !isset($props[$name]))) {
+                continue;
+            }
+            $merged[$name] = $field;
+        }
+        foreach ($props as $name => $schema) {
+            if (!is_string($name) || !is_array($schema)) {
+                continue;
+            }
+            $field = $merged[$name] ?? ['name' => $name, 'runtime_source' => 'ElementSchemas'];
+            $local = $field['value_schema'] ?? [];
+            if (isset($schema['anyOf']) || isset($schema['enum']) || isset($schema['type'])) {
+                unset($local['type'], $local['enum'], $local['anyOf']);
+            }
+            foreach (['min' => 'minimum', 'max' => 'maximum'] as $attr => $key) {
+                if (isset($schema['anyOf']) && is_numeric($field['attrs'][$attr] ?? null)) {
+                    $local[$key] = $field['attrs'][$attr] + 0;
+                }
+            }
+            $step = $field['attrs']['step'] ?? null;
+            if (isset($schema['anyOf']) && is_numeric($step) && $step > 0) {
+                $local['multipleOf'] = $step + 0;
+            }
+            $field['value_schema'] = ($schema + $local) ?: ['type' => ['string', 'number', 'boolean', 'object', 'array', 'null']];
+            $merged[$name] = $field;
+        }
+
+        return array_values($merged);
     }
 }

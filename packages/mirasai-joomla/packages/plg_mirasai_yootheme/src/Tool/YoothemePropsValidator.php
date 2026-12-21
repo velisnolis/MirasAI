@@ -13,7 +13,7 @@ namespace Mirasai\Plugin\Mirasai\Yootheme\Tool;
  * supposed to have, so the page is wrong until somebody opens the editor and
  * notices.
  *
- * Only enumerable choices are judged. A field whose options cannot be listed,
+ * Only enumerable choices and explicit numeric inputs are judged. A field whose options cannot be listed,
  * a prop the element does not declare, and any non-scalar value — dynamic
  * source bindings arrive as objects — are all left alone. The point is to
  * catch the typo, not to become a second opinion on what YOOtheme accepts.
@@ -32,7 +32,22 @@ final class YoothemePropsValidator
         $issues = [];
 
         foreach ($props as $name => $value) {
-            $allowed = self::allowedValues($fields[$name] ?? null);
+            $field = $fields[$name] ?? null;
+            if (is_array($field) && is_scalar($value) && $value !== ''
+                && in_array($field['type'] ?? null, ['range', 'number'], true)
+                && ($field['attrs']['type'] ?? null) === 'number'
+                && !self::validNumber($value, $field['attrs'])) {
+                $issues[] = [
+                    'code' => 'invalid_prop_value',
+                    'prop' => (string) $name,
+                    'value' => $value,
+                    'message' => "Use a number within the field limits or an empty string to clear {$elementType}.{$name}.",
+                    'constraints' => array_intersect_key($field['attrs'], array_flip(['min', 'max', 'step'])),
+                ];
+                continue;
+            }
+
+            $allowed = self::allowedValues($field);
 
             if ($allowed === null || !is_scalar($value)) {
                 continue;
@@ -76,6 +91,25 @@ final class YoothemePropsValidator
             'issues' => $issues,
             'action_required' => 'Nothing was written. Use template/element-schema to see the accepted values.',
         ];
+    }
+
+    private static function validNumber(mixed $value, array $attrs): bool
+    {
+        if (!is_numeric($value) || !is_finite((float) $value)) {
+            return false;
+        }
+        $min = is_numeric($attrs['min'] ?? null) ? (float) $attrs['min'] : null;
+        $max = is_numeric($attrs['max'] ?? null) ? (float) $attrs['max'] : null;
+        if (($min !== null && $value < $min) || ($max !== null && $value > $max)) {
+            return false;
+        }
+        $step = $attrs['step'] ?? null;
+        if (!is_numeric($step) || $step <= 0) {
+            return true;
+        }
+
+        $steps = ($value - ($min ?? 0)) / $step;
+        return abs($steps - round($steps)) < 1e-8;
     }
 
     /**

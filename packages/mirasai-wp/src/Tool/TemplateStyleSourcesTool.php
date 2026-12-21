@@ -78,7 +78,12 @@ class TemplateStyleSourcesTool extends AbstractTool
         $styleId = is_string($styleId) && $styleId !== '' ? $styleId : $active['style_id'];
 
         if ($styleId === '') {
-            return ['error' => 'No style is configured and no style_id was given.', 'code' => 'no_style'];
+            return [
+                'error' => 'No style is configured. Choose a style_id for preview only, or save a style in the customizer first.',
+                'code' => 'no_style',
+                'available_styles' => array_column($helper->availableStyles(), 'id'),
+                'theme_version' => $helper->themeVersion(),
+            ];
         }
 
         $sources = $helper->sources($styleId);
