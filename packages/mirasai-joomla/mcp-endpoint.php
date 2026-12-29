@@ -33,6 +33,11 @@ try {
     // still fall back to static inspection.
 }
 
+// Joomla does this in execute(), which never runs here: without it, neither the library classes missing
+// from the list below nor the plugins that listen to a write (MAx Cache) can be loaded.
+require_once JPATH_LIBRARIES . '/namespacemap.php';
+(new \JNamespacePsr4Map())->load();
+
 // Load the MirasAI library
 // Core interfaces
 require_once JPATH_LIBRARIES . '/mirasai/src/Mirasai.php';

@@ -17,10 +17,14 @@ require_once __DIR__ . '/ClientAccess.php';
 require_once __DIR__ . '/ClientStore.php';
 require_once __DIR__ . '/Editorial.php';
 require_once __DIR__ . '/BrowserStyle.php';
+require_once __DIR__ . '/Maxcache.php';
 
 class McpHandler
 {
     private ToolRegistry $registry;
+
+    /** Something visitors may see changed in this request: the pages stored by MAx Cache are old. */
+    private bool $pagesChanged = false;
 
     public function __construct(ToolRegistry $registry)
     {
@@ -43,7 +47,7 @@ class McpHandler
             'initialize' => $this->handleInitialize($params),
             'notifications/initialized' => null,
             'tools/list' => $this->handleToolsList($params, $profile),
-            'tools/call' => $this->handleToolsCall($params, $profile),
+            'tools/call' => $this->purgeStoredPages($this->handleToolsCall($params, $profile), $profile),
             'ping' => ['status' => 'ok'],
             default => $this->errorResponse(-32601, "Method not found: {$method}"),
         };
@@ -348,6 +352,7 @@ class McpHandler
 
             try {
                 $result = $tool->handle($arguments);
+                $this->noteChange($toolName, $permissions['risk_level'], $arguments, $result);
                 $elevation->finalizeAuditEntry($auditId, isset($result['error']) ? 'error' : 'success');
                 self::recordWrite((string) $toolName, $permissions['risk_level'], $arguments, $result);
 
@@ -363,6 +368,7 @@ class McpHandler
                 return $this->wrapToolResult(ClientStore::contentList($profile, $arguments), false);
             }
             $result = $tool->handle($arguments);
+            $this->noteChange($toolName, $permissions['risk_level'], $arguments, $result);
             if ($profile instanceof ClientAccess) {
                 if ($toolName === 'template/style-read') {
                     if (($result['code'] ?? '') === 'yootheme_inactive') {
@@ -413,6 +419,41 @@ class McpHandler
         if ($record !== null) {
             McpActionLog::write($record);
         }
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     * @param array<string, mixed> $result
+     */
+    private function noteChange(string $toolName, string $riskLevel, array $arguments, array $result): void
+    {
+        $this->pagesChanged = $this->pagesChanged || Maxcache::pagesChanged($toolName, $riskLevel, $arguments, $result);
+    }
+
+    /**
+     * One MAx Cache purge per request, after its last write, reported next to the tool's own result.
+     *
+     * @param array<string, mixed> $reply
+     * @return array<string, mixed>
+     */
+    private function purgeStoredPages(array $reply, string|ClientAccess|null $profile): array
+    {
+        if (!$this->pagesChanged) {
+            return $reply;
+        }
+
+        $this->pagesChanged = false;
+        $purge = Maxcache::purge();
+
+        if ($purge === null || !isset($reply['structuredContent'])) {
+            return $reply;
+        }
+
+        if ($profile !== null) {
+            unset($purge['reason']);
+        }
+
+        return $this->wrapToolResult($reply['structuredContent'] + ['maxcache' => $purge], $reply['isError'] ?? false);
     }
 
     /**

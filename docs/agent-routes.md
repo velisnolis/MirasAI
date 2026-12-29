@@ -40,7 +40,7 @@ Capabilities are not “MirasAI is installed ⇒ everything works”. They depen
 | YOOtheme **Style** read | `template/style-read` | same | same | optional: first line of `theme.<id>.css` | same as host |
 | YOOtheme **Style** write / recompile | **STOP** | **STOP** | `mirasai/style-update` | do not write config | **Cannot compile.** Stop. |
 | Prove CSS changed | CSS `compiled on` header via `file/read` | same | `mirasai/style-verify` then the header | `head -n1` of the CSS file | same as host |
-| Purge HTML cache after a write | `site/cache-purge` (WP Rocket, IONOS, object cache; every Joomla cache group). Other page caches come back as `unsupported` | same | same, proxied | WP Rocket: `rocket_clean_domain()` via `wp eval` | same as host, if authenticated |
+| Purge HTML cache after a write | `site/cache-purge` (WP Rocket, IONOS, object cache; every Joomla cache group and MAx Cache). Other page caches come back as `unsupported`. On Joomla, every write already purges [MAx Cache](maxcache.md): check `maxcache.state` in its reply | same | same, proxied | WP Rocket: `rocket_clean_domain()` via `wp eval` | same as host, if authenticated |
 | [SEO and Google Search Console](seo.md) | `seo/audit` by ID, `seo/performance`, `seo/queries`, `seo/compare`, `seo/opportunities`, `seo/inspect` | same | same, via `site_id` | configure the Google grant per host | same as host, when granted |
 | See what a visitor gets after a write | `site/public-fetch` with `expect` | same | same, proxied | `curl` from the server | same as host, if authenticated |
 | Several Builder changes at once (from 0.14.0) | `template/element-batch`, or `template/element-replace-children` to rebuild a page: one `if_match`, one write | same | same, proxied | do not edit JSON/SQL | same as host |
