@@ -1,6 +1,6 @@
 {
   "name": "mirasai",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "private": true,
   "description": "MirasAI multi-platform MCP toolkit for Joomla and WordPress hosts.",
   "workspaces": [
