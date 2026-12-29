@@ -101,7 +101,8 @@ async function start(){
             const result=await response.json();
             if(!response.ok || !['published','submitted'].includes(result.state)) throw Error(result.code||'Resposta inesperada');
             button.hidden=true;
-            statusLine.textContent=result.state==='published'?'Canvi publicat.':'Proposta enviada. L’administrador la trobarà al panell de MirasAI.';
+            statusLine.textContent=result.maxcache?.state==='failed'?'Canvi publicat, però els visitants encara poden veure els colors antics: cal buidar MAx Cache des de l’administrador de Joomla.':
+                result.state==='published'?'Canvi publicat.':'Proposta enviada. L’administrador la trobarà al panell de MirasAI.';
         } catch(e){statusLine.textContent='Comprova l’historial abans de tornar-ho a provar. '+e.message}
     };
 }

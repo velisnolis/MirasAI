@@ -7,6 +7,7 @@ namespace Mirasai\Library\Tool;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Event\Cache\AfterPurgeEvent;
 use Joomla\CMS\Factory;
+use Mirasai\Library\Mcp\Maxcache;
 
 class SiteCachePurgeTool extends AbstractTool
 {
@@ -18,7 +19,8 @@ class SiteCachePurgeTool extends AbstractTool
     public function getDescription(): string
     {
         return 'Empties every Joomla cache group, the same as System → Clear Cache → Delete All, including the page cache of the '
-            . 'core System - Page Cache plugin. Builder writes already clear the YOOtheme and page groups; call it when '
+            . 'core System - Page Cache plugin, and the pages stored by MAx Cache for Joomla. Every write of these tools already purges '
+            . 'MAx Cache, and Builder writes clear the YOOtheme and page groups; call it when '
             . 'site/public-fetch still shows an old copy. Page caches of other extensions (JCH Optimize page cache, for example) keep '
             . 'their own storage: they are listed under unsupported and make state=unknown. A CDN in front of the site is not purged. '
             . 'Nothing is lost: pages are rebuilt as visitors request them. dry_run=true only lists what would be emptied.';
@@ -52,7 +54,8 @@ class SiteCachePurgeTool extends AbstractTool
     {
         $app = Factory::getApplication();
         $plugins = $this->pageCachePlugins();
-        $unsupported = array_values(array_diff($plugins, ['cache']));
+        $maxcache = in_array('maxcache', $plugins, true) && Maxcache::available();
+        $unsupported = array_values(array_diff($plugins, $maxcache ? ['cache', 'maxcache'] : ['cache']));
         $corePageCache = in_array('cache', $plugins, true);
         $cache = Factory::getContainer()->get(CacheControllerFactoryInterface::class)
             ->createCacheController('output', ['defaultgroup' => '', 'caching' => true]);
@@ -68,7 +71,7 @@ class SiteCachePurgeTool extends AbstractTool
                 'groups' => $groups,
                 'core_page_cache' => $corePageCache,
                 'unsupported' => $unsupported,
-            ];
+            ] + ($maxcache ? ['maxcache' => true] : []);
         }
 
         $failures = [];
@@ -90,19 +93,28 @@ class SiteCachePurgeTool extends AbstractTool
             }
         }
 
-        $page = self::pageState($failures !== [], $unsupported !== [], $corePageCache);
+        $purged = $failures === [] ? ['joomla_cache'] : [];
+        $cleaned = count($groups) - count($failures);
+        // Last, so that no page is stored again from a Joomla cache still to be emptied.
+        $purge = $maxcache ? Maxcache::purge() : null;
+
+        if ($purge !== null) {
+            $purge['state'] === 'purged' ? $purged[] = 'maxcache' : $failures[] = 'maxcache';
+        }
+
+        $page = self::pageState($failures !== [], $unsupported !== [], $corePageCache || $purge !== null);
 
         return [
             'dry_run' => false,
             'version' => 1,
             'state' => $page === 'unsupported' || $page === 'error' ? 'unknown' : 'pass',
             'page' => $page,
-            'purged' => $failures === [] ? ['joomla_cache'] : [],
-            'groups_cleaned' => count($groups) - count($failures),
+            'purged' => $purged,
+            'groups_cleaned' => $cleaned,
             'failures' => $failures,
             'unsupported' => $unsupported,
             'object' => 'none',
-        ];
+        ] + ($purge !== null ? ['maxcache' => $purge] : []);
     }
 
     /** Same order as the WordPress host: an error wins, then a cache this tool cannot empty. */

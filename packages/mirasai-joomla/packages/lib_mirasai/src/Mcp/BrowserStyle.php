@@ -5,6 +5,8 @@ namespace Mirasai\Library\Mcp;
 
 use Mirasai\Library\Tool\ToolRegistry;
 
+require_once __DIR__.'/Maxcache.php';
+
 final class BrowserStyle
 {
     public static function tools(string|ClientAccess|null $grant): array
@@ -164,7 +166,12 @@ final class BrowserStyle
         $row['new_etag'] = $result['new_etag'] ?? null;
         $row['state'] = $row['new_etag'] ? 'published' : 'failed';
         $row['finished_at'] = gmdate('c');
-        if (!ClientStore::persist($row,$expected,true)) return self::fail('verify_history');
-        return $row['new_etag'] ? self::summary($row) : self::fail($result['code'] ?? 'publish_failed');
+        $saved = ClientStore::persist($row,$expected,true);
+        // This page does not go through McpHandler, which does it for every other write.
+        $purge = Maxcache::pagesChanged('template/style-update','guarded_write',[],$result) ? Maxcache::purge() : null;
+        if (!$saved) return self::fail('verify_history');
+        if (!$row['new_etag']) return self::fail($result['code'] ?? 'publish_failed');
+        unset($purge['reason']);
+        return self::summary($row) + ($purge ? ['maxcache'=>$purge] : []);
     }
 }

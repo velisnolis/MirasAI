@@ -214,7 +214,7 @@ class AgentPlaybook
             [
                 'id' => 'purge_page_cache',
                 'do' => 'After a Style CSS write, or when site/public-fetch shows an old copy, drop HTML caches.',
-                'best' => 'site/cache-purge: empties every Joomla cache group, core page cache included. Page caches of other extensions (JCH Optimize) are listed under unsupported and need their own purge. A CDN in front is not purged. Then site/public-fetch to confirm.',
+                'best' => 'site/cache-purge: empties every Joomla cache group, core page cache included, and the pages of MAx Cache for Joomla. Every write of these tools already purges MAx Cache: read maxcache.state in its reply, and if it is failed, visitors may still get the old page. Page caches of other extensions (JCH Optimize) are listed under unsupported and need their own purge. A CDN in front is not purged. Then site/public-fetch to confirm.',
                 'avoid' => ['assuming a params write refreshed the frontend CSS'],
             ],
             [
